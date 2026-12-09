@@ -230,36 +230,32 @@ function applyOneDailyStamp(
   };
 }
 
-async function readDb(): Promise<{ db: CafeDB; etag?: string }> {
+async function readDb(): Promise<CafeDB> {
   const result = await get(DB_PATH, { access: 'private', useCache: false });
   if (!result || result.statusCode !== 200 || !result.stream) {
-    return { db: createDefaultDb(), etag: undefined };
+    return createDefaultDb();
   }
   const text = await new Response(result.stream).text();
   try {
     const parsed = JSON.parse(text) as Partial<CafeDB>;
     return {
-      db: {
-        passes: parsed.passes ?? {},
-        stampRequests: parsed.stampRequests ?? [],
-        reviews: parsed.reviews?.length ? parsed.reviews : SEEDED_HIGHLIGHTS,
-        staffConfig: parsed.staffConfig ?? { pin: '1969', dailyCode: 'BKT69' },
-      },
-      etag: result.blob.etag,
+      passes: parsed.passes ?? {},
+      stampRequests: parsed.stampRequests ?? [],
+      reviews: parsed.reviews?.length ? parsed.reviews : SEEDED_HIGHLIGHTS,
+      staffConfig: parsed.staffConfig ?? { pin: '1969', dailyCode: 'BKT69' },
     };
   } catch {
-    return { db: createDefaultDb(), etag: result.blob.etag };
+    return createDefaultDb();
   }
 }
 
-async function writeDb(db: CafeDB, etag?: string): Promise<void> {
+async function writeDb(db: CafeDB): Promise<void> {
   await put(DB_PATH, JSON.stringify(db), {
     access: 'private',
     contentType: 'application/json',
     allowOverwrite: true,
     addRandomSuffix: false,
     cacheControlMaxAge: 60,
-    ...(etag ? { ifMatch: etag } : {}),
   });
 }
 
@@ -299,7 +295,7 @@ export default async function handler(
 ) {
   try {
     if (req.method === 'GET') {
-      const { db } = await readDb();
+      const db = await readDb();
       return sendJson(res, 200, { ok: true, state: publicSnapshot(db) });
     }
 
@@ -310,26 +306,24 @@ export default async function handler(
     const body = await readJsonBody(req);
     const action = String(body.action || '');
 
-    // Retry optimistic concurrency up to 3 times if concurrent writes happen
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const { db, etag } = await readDb();
-      const now = new Date().toISOString();
-      const today = getISTDateKey();
+    const db = await readDb();
+    const now = new Date().toISOString();
+    const today = getISTDateKey();
 
-      if (action === 'unlockCounter') {
-        const pin = String(body.pin || '').trim();
-        if (pin !== db.staffConfig.pin) {
-          return sendJson(res, 401, { ok: false, error: 'Incorrect PIN.' });
-        }
-        return sendJson(res, 200, {
-          ok: true,
-          state: publicSnapshot(db),
-          staffConfig: db.staffConfig,
-        });
+    if (action === 'unlockCounter') {
+      const pin = String(body.pin || '').trim();
+      if (pin !== db.staffConfig.pin) {
+        return sendJson(res, 401, { ok: false, error: 'Incorrect PIN.' });
       }
+      return sendJson(res, 200, {
+        ok: true,
+        state: publicSnapshot(db),
+        staffConfig: db.staffConfig,
+      });
+    }
 
-      let message = 'Updated';
-      let extra: Record<string, unknown> = {};
+    const message = 'Updated';
+    let extra: Record<string, unknown> = {};
 
       if (action === 'upsertPass') {
         const phone = normalizePhone(String(body.phone || ''));
@@ -559,21 +553,13 @@ export default async function handler(
         return sendJson(res, 400, { ok: false, error: 'Unknown action.' });
       }
 
-      try {
-        await writeDb(db, etag);
-        return sendJson(res, 200, {
-          ok: true,
-          message,
-          state: publicSnapshot(db),
-          ...extra,
-        });
-      } catch (err) {
-        // Retry if ETag collision occurred
-        if (attempt === 2) {
-          throw err;
-        }
-      }
-    }
+    await writeDb(db);
+    return sendJson(res, 200, {
+      ok: true,
+      message,
+      state: publicSnapshot(db),
+      ...extra,
+    });
   } catch (err) {
     return sendJson(res, 500, {
       ok: false,
