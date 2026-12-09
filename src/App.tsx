@@ -1,0 +1,271 @@
+import { useEffect, useState } from 'react';
+import { Award, ExternalLink, Star, X } from 'lucide-react';
+import { InstagramIcon } from './components/InstagramIcon';
+import { BaristaModal } from './components/BaristaModal';
+import { CafeShowcase } from './components/CafeShowcase';
+import { HeroSection } from './components/HeroSection';
+import { Navbar } from './components/Navbar';
+import { ReviewHub } from './components/ReviewHub';
+import { StampPassport } from './components/StampPassport';
+import Noise from './components/reactbits/Noise/Noise';
+import { CAFE_BRAND } from './data/cafeData';
+import type { CustomerPass, GuestReview, StaffConfig, StampSource } from './types';
+import {
+  addStampToPass,
+  createOrLoadPass,
+  getActivePhone,
+  loadAllPasses,
+  loadReviews,
+  loadStaffConfig,
+  markRewardRedeemed,
+  saveReview,
+  saveStaffConfig,
+  setActivePhone,
+} from './utils/storage';
+
+export default function App() {
+  const [allPasses, setAllPasses] = useState<Record<string, CustomerPass>>(() =>
+    loadAllPasses()
+  );
+  const [activePhone, setActivePhoneState] = useState<string>(() =>
+    getActivePhone()
+  );
+  const [reviews, setReviews] = useState<GuestReview[]>(() => loadReviews());
+  const [staffConfig, setStaffConfig] = useState<StaffConfig>(() =>
+    loadStaffConfig()
+  );
+  const [baristaOpen, setBaristaOpen] = useState(false);
+  const [justStampedId, setJustStampedId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const activePass = activePhone ? allPasses[activePhone] ?? null : null;
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const refreshPasses = (updated?: CustomerPass | null) => {
+    const fresh = loadAllPasses();
+    setAllPasses(fresh);
+    if (updated) {
+      setActivePhoneState(updated.phone);
+    }
+  };
+
+  const triggerStamp = (phone: string, source: StampSource, note: string) => {
+    const { pass, newlyUnlocked } = addStampToPass(phone, source, note);
+    if (!pass) return;
+
+    const latestStamp = pass.stamps[pass.stamps.length - 1];
+    if (latestStamp) {
+      setJustStampedId(latestStamp.id);
+      setTimeout(() => setJustStampedId(null), 1500);
+    }
+
+    refreshPasses(pass);
+
+    if (newlyUnlocked.length > 0) {
+      setToast(
+        `Milestone unlocked! ${newlyUnlocked[0].title} (${newlyUnlocked[0].code})`
+      );
+    } else {
+      setToast(
+        `Stamp #${pass.stamps.length} added to ${pass.name.split(' ')[0]}’s Globe Pass!`
+      );
+    }
+  };
+
+  const handleCreateOrLoadPass = (name: string, phone: string) => {
+    const pass = createOrLoadPass(name, phone);
+    refreshPasses(pass);
+    setToast(`Welcome, ${pass.name}! Your Globe Heritage Pass is ready.`);
+  };
+
+  const handleSwitchUser = () => {
+    setActivePhone('');
+    setActivePhoneState('');
+  };
+
+  const handleRedeemDailyCode = (
+    rawCode: string
+  ): { ok: boolean; message: string } => {
+    if (!activePass) {
+      return { ok: false, message: 'Open your Stamp Pass first.' };
+    }
+    const clean = rawCode.trim().toUpperCase();
+    if (clean !== staffConfig.dailyCode.toUpperCase()) {
+      return {
+        ok: false,
+        message: 'That code did not match today’s counter code. Check with our barista!',
+      };
+    }
+
+    triggerStamp(activePass.phone, 'daily-code', `Code ${clean}`);
+    return {
+      ok: true,
+      message: 'Stamped! Enjoy your visit at Globe Bakers & Café.',
+    };
+  };
+
+  const handleClaimGoogleBonus = () => {
+    if (!activePass) {
+      setToast('Open your Stamp Card below to claim your +1 Google Review Stamp.');
+      return;
+    }
+    if (activePass.claimedGoogleBonus) return;
+    triggerStamp(activePass.phone, 'google-review', 'Google Review Bonus');
+  };
+
+  const handleClaimInstagramBonus = () => {
+    if (!activePass) {
+      setToast('Open your Stamp Card below to claim your +1 Instagram Stamp.');
+      return;
+    }
+    if (activePass.claimedInstagramBonus) return;
+    triggerStamp(activePass.phone, 'instagram', 'Instagram Follow Bonus');
+  };
+
+  const handleSubmitReview = (
+    review: Omit<GuestReview, 'id' | 'createdAt'>
+  ) => {
+    const updated = saveReview(review);
+    setReviews(updated);
+  };
+
+  const handleUpdateStaffConfig = (next: StaffConfig) => {
+    saveStaffConfig(next);
+    setStaffConfig(next);
+  };
+
+  const handleStaffStamp = (phone: string, note: string) => {
+    triggerStamp(phone, 'counter', note);
+  };
+
+  const handleRedeemReward = (phone: string, rewardId: string) => {
+    const updated = markRewardRedeemed(phone, rewardId);
+    if (updated) {
+      refreshPasses(updated.phone === activePhone ? updated : null);
+      setToast('Reward voucher marked as redeemed!');
+    }
+  };
+
+  const jumpToStampPass = () => {
+    document.getElementById('stamp-club')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  return (
+    <div className="relative min-h-screen bg-forest-deep text-cream">
+      {/* Subtle heritage film grain */}
+      <Noise opacity={0.035} blendMode="overlay" fixed={true} zIndex={30} />
+
+      <Navbar
+        activeStamps={activePass?.stamps.length ?? 0}
+        onOpenBarista={() => setBaristaOpen(true)}
+      />
+
+      <main>
+        <HeroSection
+          customerStamps={activePass?.stamps.length ?? 0}
+          memberName={activePass?.name ?? null}
+        />
+
+        <ReviewHub
+          reviews={reviews}
+          activePass={activePass}
+          onSubmitReview={handleSubmitReview}
+          onClaimGoogleBonus={handleClaimGoogleBonus}
+          onClaimInstagramBonus={handleClaimInstagramBonus}
+          onJumpToStampPass={jumpToStampPass}
+        />
+
+        <StampPassport
+          activePass={activePass}
+          dailyCodeHint={staffConfig.dailyCode}
+          justStampedId={justStampedId}
+          onCreateOrLoadPass={handleCreateOrLoadPass}
+          onSwitchUser={handleSwitchUser}
+          onRedeemDailyCode={handleRedeemDailyCode}
+          onClaimGoogleBonus={handleClaimGoogleBonus}
+          onClaimInstagramBonus={handleClaimInstagramBonus}
+          onOpenBarista={() => setBaristaOpen(true)}
+        />
+
+        <CafeShowcase />
+      </main>
+
+      <footer className="no-print border-t border-cream/10 bg-forest-deep py-10">
+        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-4 sm:flex-row sm:items-center sm:px-6">
+          <div className="flex items-center gap-3.5">
+            <img
+              src={CAFE_BRAND.logoSrc}
+              alt="Globe Bakers & Café Logo"
+              className="h-12 w-12 rounded-full border border-gold/60 object-cover"
+            />
+            <div>
+              <p className="font-serif text-xl text-cream">{CAFE_BRAND.name}</p>
+              <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-gold-light">
+                {CAFE_BRAND.location} · Est. {CAFE_BRAND.established}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <a
+              href={CAFE_BRAND.googleReviewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-cream/20 px-4 py-2 text-cream/85 transition hover:border-gold hover:text-gold-light"
+            >
+              <Star className="h-3.5 w-3.5 fill-gold text-gold" />
+              <span>Google Review</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+            <a
+              href={CAFE_BRAND.instagramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-cream/20 px-4 py-2 text-cream/85 transition hover:border-gold hover:text-gold-light"
+            >
+              <InstagramIcon className="h-3.5 w-3.5 text-gold-light" />
+              <span>{CAFE_BRAND.instagramHandle}</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+        </div>
+      </footer>
+
+      {/* Live Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          className="no-print fixed right-4 bottom-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-gold bg-forest px-4 py-3 text-xs font-medium text-cream shadow-2xl"
+        >
+          <Award className="h-5 w-5 shrink-0 text-gold-light" />
+          <span className="flex-1">{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="text-cream/60 hover:text-cream"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      <BaristaModal
+        open={baristaOpen}
+        onClose={() => setBaristaOpen(false)}
+        allPasses={allPasses}
+        activePass={activePass}
+        reviews={reviews}
+        staffConfig={staffConfig}
+        onUpdateStaffConfig={handleUpdateStaffConfig}
+        onStaffStamp={handleStaffStamp}
+        onRedeemReward={handleRedeemReward}
+      />
+    </div>
+  );
+}

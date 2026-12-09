@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-forest: #173329;
+  --color-forest-deep: #0F231C;
+  --color-forest-mid: #214739;
+  --color-sage: #4B755E;
+  --color-sage-light: #7DA28D;
+  --color-cream: #FAF5E6;
+  --color-cream-dark: #EFE6CD;
+  --color-gold: #C9973E;
+  --color-gold-light: #E2B55A;
+  --color-ink: #11221B;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #173329;
+    color: #FAF5E6;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+    scroll-behavior: smooth;
+  }
+
+  ::selection {
+    background-color: rgba(201, 151, 62, 0.35);
+    color: #FAF5E6;
+  }
+}
+
+/* Tactile stamp press animation */
+@keyframes stamp-land {
+  0% {
+    opacity: 0;
+    transform: scale(1.65) rotate(-14deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.92) rotate(-4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-6deg);
+  }
+}
+
+.animate-stamp-land {
+  animation: stamp-land 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-stamp-land {
+    animation: none;
+    transform: rotate(-6deg);
+  }
+}
+
+/* Print layout for Counter QR Tent / Standee */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #11221B !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-standee {
+    display: block !important;
+    position: static !important;
+    box-shadow: none !important;
+    border: 2px solid #173329 !important;
+    margin: 0 auto !important;
+    page-break-inside: avoid;
+  }
+}

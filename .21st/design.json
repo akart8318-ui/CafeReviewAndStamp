@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "project": {
+    "name": "tmp-vite",
+    "productType": null,
+    "stack": [
+      "react",
+      "vite"
+    ]
+  },
+  "sources": {
+    "tokens": [
+      "src/index.css",
+      "src/app.css"
+    ],
+    "components": [],
+    "assets": [
+      "public/images",
+      "src/assets"
+    ],
+    "instructions": []
+  },
+  "design": {
+    "colorMode": "light-and-dark",
+    "colors": {
+      "--border": {
+        "value": "#2e303a",
+        "source": "src/index.css"
+      },
+      "--accent": {
+        "value": "#c084fc",
+        "source": "src/index.css"
+      },
+      "--accent-bg": {
+        "value": "rgba(192, 132, 252, 0.15)",
+        "source": "src/index.css"
+      },
+      "--accent-border": {
+        "value": "rgba(192, 132, 252, 0.5)",
+        "source": "src/index.css"
+      }
+    },
+    "typography": {
+      "--text": {
+        "value": "#9ca3af",
+        "source": "src/index.css"
+      },
+      "--text-h": {
+        "value": "#f3f4f6",
+        "source": "src/index.css"
+      }
+    },
+    "spacing": {},
+    "radius": {},
+    "shadows": {
+      "--shadow": {
+        "value": "rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px",
+        "source": "src/index.css"
+      }
+    },
+    "motion": {},
+    "density": "unknown"
+  },
+  "components": {
+    "installed": [],
+    "preferredPrimitives": [],
+    "patterns": []
+  },
+  "constraints": {
+    "must": [],
+    "avoid": []
+  },
+  "decisions": [],
+  "evidence": [
+    {
+      "fact": "design.colorMode:light-and-dark",
+      "source": "src/index.css, src/app.css"
+    },
+    {
+      "fact": "design.tokens",
+      "source": "src/app.css"
+    },
+    {
+      "fact": "design.tokens",
+      "source": "src/index.css"
+    },
+    {
+      "fact": "project.stack:react",
+      "source": "package.json"
+    },
+    {
+      "fact": "project.stack:vite",
+      "source": "package.json"
+    }
+  ],
+  "generatedAt": "2026-12-09T18:31:06.688Z"
+}
