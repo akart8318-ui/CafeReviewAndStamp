@@ -8,9 +8,9 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
-import { InstagramIcon } from './InstagramIcon';
 import { CAFE_BRAND, REVIEW_QUICK_TAGS } from '../data/cafeData';
 import type { CustomerPass, GuestReview } from '../types';
+import { InstagramIcon } from './InstagramIcon';
 import ClickSpark from './reactbits/ClickSpark/ClickSpark';
 import SpotlightCard from './reactbits/SpotlightCard/SpotlightCard';
 
@@ -18,9 +18,6 @@ interface ReviewHubProps {
   reviews: GuestReview[];
   activePass: CustomerPass | null;
   onSubmitReview: (review: Omit<GuestReview, 'id' | 'createdAt'>) => void;
-  onClaimGoogleBonus: () => void;
-  onClaimInstagramBonus: () => void;
-  onJumpToStampPass: () => void;
 }
 
 const RATING_LABELS: Record<number, string> = {
@@ -35,9 +32,6 @@ export function ReviewHub({
   reviews,
   activePass,
   onSubmitReview,
-  onClaimGoogleBonus,
-  onClaimInstagramBonus,
-  onJumpToStampPass,
 }: ReviewHubProps) {
   const [rating, setRating] = useState<number>(5);
   const [hoveredStar, setHoveredStar] = useState<number | null>(null);
@@ -86,7 +80,7 @@ export function ReviewHub({
       setCopied(true);
       setTimeout(() => setCopied(false), 2600);
     } catch {
-      // Clipboard might be blocked on non-HTTPS; still proceed
+      // Clipboard might be blocked; still proceed
     }
 
     onSubmitReview({
@@ -98,26 +92,16 @@ export function ReviewHub({
       sentToGoogle: true,
     });
 
-    if (activePass && !activePass.claimedGoogleBonus) {
-      onClaimGoogleBonus();
-      setStatusBanner(
-        'Review copied & saved! Google Review opened — +1 Google Review Stamp added to your pass.'
-      );
-    } else if (!activePass) {
-      setStatusBanner(
-        'Review text copied & Google Review opened! Create your Stamp Pass below to collect your bonus stamp.'
-      );
-    } else {
-      setStatusBanner('Review copied & Google Review opened — thank you for supporting BKT since 1969!');
-    }
-
+    setStatusBanner(
+      'Review text copied & saved to our community wall! Google Review opened in a new tab.'
+    );
     window.open(CAFE_BRAND.googleReviewUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handlePrivateNote = () => {
     const text = message.trim();
     if (!text) {
-      setStatusBanner('Please write a short note first so our counter manager knows what happened.');
+      setStatusBanner('Please write a short note first so our café manager knows what happened.');
       return;
     }
 
@@ -132,18 +116,8 @@ export function ReviewHub({
 
     setMessage('');
     setStatusBanner(
-      'Thank you! Your direct note has been logged for our café manager in Barista Counter.'
+      'Thank you! Your direct note has been sent privately to the Globe Bakers & Café manager.'
     );
-  };
-
-  const handleInstagramConnect = () => {
-    if (activePass && !activePass.claimedInstagramBonus) {
-      onClaimInstagramBonus();
-      setStatusBanner(
-        'Opening @globe__cafe_bkt on Instagram — +1 Instagram Follow Stamp added to your pass!'
-      );
-    }
-    window.open(CAFE_BRAND.instagramUrl, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -163,7 +137,7 @@ export function ReviewHub({
           </div>
           <p className="max-w-md text-sm text-cream/75">
             Every star helps neighbours in Bakshi Ka Talab discover our freshly baked patties, chai,
-            and heritage craft — and earns you a bonus stamp.
+            and heritage craft since 1969.
           </p>
         </div>
 
@@ -188,7 +162,6 @@ export function ReviewHub({
                   </span>
                 </div>
 
-                {/* Star selector */}
                 <div
                   className="mt-4 flex items-center gap-2 sm:gap-3"
                   role="radiogroup"
@@ -225,7 +198,6 @@ export function ReviewHub({
                   {RATING_LABELS[effectiveStar]}
                 </p>
 
-                {/* Quick tags */}
                 <div className="mt-6">
                   <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-cream/60">
                     What did you enjoy today? (Pick up to 4)
@@ -252,7 +224,6 @@ export function ReviewHub({
                   </div>
                 </div>
 
-                {/* Name & Message */}
                 <div className="mt-6 grid gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
                     <label
@@ -307,7 +278,6 @@ export function ReviewHub({
                   </div>
                 </div>
 
-                {/* Action buttons — transparent Google review + helpful private note for <= 3 stars */}
                 <div className="mt-6 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
@@ -338,25 +308,16 @@ export function ReviewHub({
                 {statusBanner && (
                   <div
                     role="status"
-                    className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-3 text-xs text-cream"
+                    className="mt-4 rounded-2xl border border-gold/35 bg-gold/10 px-4 py-3 text-xs text-cream"
                   >
-                    <span>{statusBanner}</span>
-                    {!activePass && (
-                      <button
-                        type="button"
-                        onClick={onJumpToStampPass}
-                        className="font-semibold text-gold-light underline underline-offset-4"
-                      >
-                        Create Stamp Pass →
-                      </button>
-                    )}
+                    {statusBanner}
                   </div>
                 )}
               </div>
             </ClickSpark>
           </div>
 
-          {/* Right: Instagram Community Card + Stamp Incentive */}
+          {/* Right: Instagram Community Card */}
           <div className="flex flex-col gap-6 lg:col-span-5">
             <SpotlightCard
               theme="dark"
@@ -392,19 +353,16 @@ export function ReviewHub({
               </div>
 
               <div className="mt-6 space-y-3">
-                <button
-                  type="button"
-                  onClick={handleInstagramConnect}
+                <a
+                  href={CAFE_BRAND.instagramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="flex w-full items-center justify-center gap-2 rounded-full bg-gold px-5 py-3 text-sm font-semibold text-ink transition hover:bg-gold-light active:scale-97"
                 >
                   <InstagramIcon className="h-4 w-4" />
-                  <span>
-                    {activePass?.claimedInstagramBonus
-                      ? `Visit ${CAFE_BRAND.instagramHandle} on Instagram`
-                      : `Follow ${CAFE_BRAND.instagramHandle} (+1 Bonus Stamp)`}
-                  </span>
+                  <span>Follow {CAFE_BRAND.instagramHandle} on Instagram</span>
                   <ExternalLink className="h-4 w-4" />
-                </button>
+                </a>
 
                 <a
                   href={CAFE_BRAND.googleReviewUrl}

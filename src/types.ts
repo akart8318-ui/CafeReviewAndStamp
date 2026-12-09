@@ -1,9 +1,7 @@
 export type StampSource =
   | 'owner-confirmed'
   | 'counter'
-  | 'daily-code'
-  | 'google-review'
-  | 'instagram';
+  | 'daily-code';
 
 export interface StampEntry {
   id: string;
@@ -11,6 +9,7 @@ export interface StampEntry {
   source: StampSource;
   note: string;
   stampedAt: string;
+  dateKey?: string;
 }
 
 export interface RewardRedemption {
@@ -41,8 +40,7 @@ export interface CustomerPass {
   cardNumber: number;
   stamps: StampEntry[];
   totalLifetimeStamps: number;
-  claimedGoogleBonus: boolean;
-  claimedInstagramBonus: boolean;
+  lastStampedDate?: string | null;
   usedRequestCodes?: string[];
   redemptions: RewardRedemption[];
   createdAt: string;
@@ -63,4 +61,10 @@ export interface GuestReview {
 export interface StaffConfig {
   pin: string;
   dailyCode: string;
+}
+
+export interface PublicCafeState {
+  passes: Record<string, CustomerPass>;
+  stampRequests: StampRequest[];
+  reviews: GuestReview[];
 }

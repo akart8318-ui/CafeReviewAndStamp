@@ -6,6 +6,7 @@ import {
 import type {
   CustomerPass,
   GuestReview,
+  PublicCafeState,
   RewardRedemption,
   StaffConfig,
   StampRequest,
@@ -55,6 +56,27 @@ function safeWrite<T>(key: string, value: T): void {
   }
 }
 
+export function getISTDateKey(date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+export function hasStampedToday(
+  pass: CustomerPass | null | undefined,
+  today = getISTDateKey()
+): boolean {
+  if (!pass) return false;
+  if (pass.lastStampedDate === today) return true;
+  return pass.stamps.some((s) => {
+    if (s.dateKey === today) return true;
+    return getISTDateKey(new Date(s.stampedAt)) === today;
+  });
+}
+
 export function normalizePhone(phone: string): string {
   return phone.replace(/\D/g, '').slice(-10);
 }
@@ -70,11 +92,6 @@ export function generateRewardCode(milestone: number): string {
   return `GLB${milestone}-${rand}`;
 }
 
-/**
- * Computes a deterministic 4-digit owner approval code (format: G-XXXX)
- * from a customer's 4-digit Request ID and the owner's secret PIN, allowing
- * two-device verification without a backend server.
- */
 export function computeApprovalCode(requestCode: string, staffPin: string): string {
   const cleanReq = requestCode.replace(/\D/g, '').padStart(4, '0');
   const seed = `${cleanReq}:${staffPin.trim()}:GLOBE1969`;
@@ -140,6 +157,76 @@ export function decodeGuestTransferParam(param: string): GuestTransferPayload | 
   }
 }
 
+export function persistPublicStateToCache(state: PublicCafeState): void {
+  try {
+    localStorage.setItem(PASSES_KEY, JSON.stringify(state.passes ?? {}));
+    localStorage.setItem(REQUESTS_KEY, JSON.stringify(state.stampRequests ?? []));
+    localStorage.setItem(
+      REVIEWS_KEY,
+      JSON.stringify(
+        state.reviews?.length ? state.reviews : SEEDED_HIGHLIGHTS
+      )
+    );
+    notifySync();
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export interface ApiActionResponse {
+  ok: boolean;
+  error?: string;
+  networkUnavailable?: boolean;
+  state?: PublicCafeState;
+  staffConfig?: StaffConfig;
+  pass?: CustomerPass;
+  request?: StampRequest;
+  unlocked?: RewardRedemption | null;
+}
+
+export async function fetchRemoteCafeState(): Promise<PublicCafeState | null> {
+  try {
+    const res = await fetch('/api/cafe', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
+    const data = (await res.json()) as { ok?: boolean; state?: PublicCafeState };
+    if (data.ok && data.state) {
+      persistPublicStateToCache(data.state);
+      return data.state;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function postRemoteCafeAction(
+  body: Record<string, unknown>
+): Promise<ApiActionResponse> {
+  try {
+    const res = await fetch('/api/cafe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      return { ok: false, networkUnavailable: true };
+    }
+    const data = (await res.json()) as ApiActionResponse;
+    if (data.state) {
+      persistPublicStateToCache(data.state);
+    }
+    if (data.staffConfig) {
+      safeWrite(STAFF_KEY, data.staffConfig);
+    }
+    return data;
+  } catch {
+    return { ok: false, networkUnavailable: true };
+  }
+}
+
 export function importGuestToCounter(payload: GuestTransferPayload): CustomerPass {
   const phone = normalizePhone(payload.phone);
   const passes = loadAllPasses();
@@ -147,7 +234,6 @@ export function importGuestToCounter(payload: GuestTransferPayload): CustomerPas
   const now = new Date().toISOString();
 
   if (existing) {
-    // Sync request if missing on counter device
     if (payload.reqCode) {
       const requests = loadStampRequests();
       const hasReq = requests.some(
@@ -202,8 +288,7 @@ export function importGuestToCounter(payload: GuestTransferPayload): CustomerPas
     cardNumber: payload.cardNumber || 1,
     stamps: syntheticStamps,
     totalLifetimeStamps: Math.max(stampsCount, payload.lifetime || 0),
-    claimedGoogleBonus: false,
-    claimedInstagramBonus: false,
+    lastStampedDate: null,
     usedRequestCodes: [],
     redemptions,
     createdAt: now,
@@ -275,8 +360,7 @@ export function createOrLoadPass(name: string, rawPhone: string): CustomerPass {
     cardNumber: 1,
     stamps: [],
     totalLifetimeStamps: 0,
-    claimedGoogleBonus: false,
-    claimedInstagramBonus: false,
+    lastStampedDate: null,
     usedRequestCodes: [],
     redemptions: [],
     createdAt: now,
@@ -294,17 +378,24 @@ export function addStampToPass(
   source: StampSource,
   note: string,
   usedRequestCode?: string
-): { pass: CustomerPass | null; newlyUnlocked: RewardRedemption[] } {
+): {
+  pass: CustomerPass | null;
+  newlyUnlocked: RewardRedemption[];
+  error?: string;
+} {
   const key = normalizePhone(phone);
   const passes = loadAllPasses();
   const current = passes[key];
-  if (!current) return { pass: null, newlyUnlocked: [] };
+  if (!current) return { pass: null, newlyUnlocked: [], error: 'Pass not found.' };
 
-  if (source === 'google-review' && current.claimedGoogleBonus) {
-    return { pass: current, newlyUnlocked: [] };
-  }
-  if (source === 'instagram' && current.claimedInstagramBonus) {
-    return { pass: current, newlyUnlocked: [] };
+  const today = getISTDateKey();
+  if (hasStampedToday(current, today)) {
+    return {
+      pass: current,
+      newlyUnlocked: [],
+      error:
+        'Only 1 stamp is allowed per day for each customer. Next stamp is available tomorrow.',
+    };
   }
 
   const now = new Date().toISOString();
@@ -312,7 +403,6 @@ export function addStampToPass(
   let nextStamps = [...current.stamps];
   const nextRedemptions = [...current.redemptions];
 
-  // If current 5-stamp card is already complete, roll over into a fresh card while preserving rewards & lifetime total
   if (nextStamps.length >= STAMP_CARD_SIZE) {
     nextCardNumber += 1;
     nextStamps = [];
@@ -325,6 +415,7 @@ export function addStampToPass(
     source,
     note,
     stampedAt: now,
+    dateKey: today,
   });
 
   const count = nextStamps.length;
@@ -356,10 +447,7 @@ export function addStampToPass(
     cardNumber: nextCardNumber,
     stamps: nextStamps,
     totalLifetimeStamps: current.totalLifetimeStamps + 1,
-    claimedGoogleBonus:
-      current.claimedGoogleBonus || source === 'google-review',
-    claimedInstagramBonus:
-      current.claimedInstagramBonus || source === 'instagram',
+    lastStampedDate: today,
     usedRequestCodes: nextUsedCodes,
     redemptions: nextRedemptions,
     updatedAt: now,
@@ -378,7 +466,17 @@ export function saveStampRequests(requests: StampRequest[]): void {
   safeWrite(REQUESTS_KEY, requests);
 }
 
-export function createStampRequest(pass: CustomerPass, note: string): StampRequest {
+export function createStampRequest(
+  pass: CustomerPass,
+  note: string
+): { request: StampRequest | null; error?: string } {
+  if (hasStampedToday(pass)) {
+    return {
+      request: null,
+      error:
+        'You already received your 1 stamp for today. Come back tomorrow for your next stamp!',
+    };
+  }
   const existing = loadStampRequests();
   const filtered = existing.filter(
     (req) => !(req.phone === pass.phone && req.status === 'pending')
@@ -396,7 +494,7 @@ export function createStampRequest(pass: CustomerPass, note: string): StampReque
     resolvedAt: null,
   };
   saveStampRequests([created, ...filtered]);
-  return created;
+  return { request: created };
 }
 
 export function cancelPendingStampRequest(phone: string): StampRequest[] {

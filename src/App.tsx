@@ -23,6 +23,7 @@ import {
   createOrLoadPass,
   createStampRequest,
   decodeGuestTransferParam,
+  fetchRemoteCafeState,
   getActivePhone,
   importGuestToCounter,
   loadAllPasses,
@@ -30,6 +31,7 @@ import {
   loadStaffConfig,
   loadStampRequests,
   markRewardRedeemed,
+  postRemoteCafeAction,
   resolveStampRequest,
   saveReview,
   saveStaffConfig,
@@ -37,6 +39,9 @@ import {
   SYNC_CHANNEL_NAME,
   type GuestTransferPayload,
 } from './utils/storage';
+
+const SESSION_UNLOCK_KEY = 'globe_counter_unlocked_v1';
+const SESSION_PIN_KEY = 'globe_counter_pin_v1';
 
 function isCounterRoute(): boolean {
   if (typeof window === 'undefined') return false;
@@ -74,6 +79,21 @@ export default function App() {
     initialUrlState.importedPhone
   );
 
+  const [counterUnlocked, setCounterUnlocked] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(SESSION_UNLOCK_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [counterPin, setCounterPin] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem(SESSION_PIN_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
   const [allPasses, setAllPasses] = useState<Record<string, CustomerPass>>(() =>
     loadAllPasses()
   );
@@ -90,7 +110,7 @@ export default function App() {
   const [justStampedId, setJustStampedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const syncAllFromStorage = () => {
+  const syncAllFromLocal = () => {
     setAllPasses(loadAllPasses());
     setActivePhoneState(getActivePhone());
     setStampRequests(loadStampRequests());
@@ -98,7 +118,49 @@ export default function App() {
     setStaffConfig(loadStaffConfig());
   };
 
-  // Handle browser back/forward navigation
+  // Fetch latest shared cross-device state on load
+  useEffect(() => {
+    let cancelled = false;
+    fetchRemoteCafeState().then((remote) => {
+      if (!cancelled && remote) {
+        setAllPasses(remote.passes);
+        setStampRequests(remote.stampRequests);
+        setReviews(remote.reviews);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Poll shared state every 5s when Counter is open or customer has a pending request
+  const activePass = activePhone ? allPasses[activePhone] ?? null : null;
+  const activePendingRequest = activePass
+    ? stampRequests.find(
+        (r) => r.phone === activePass.phone && r.status === 'pending'
+      ) ?? null
+    : null;
+  const lastResolvedRequest = activePass
+    ? stampRequests.find(
+        (r) => r.phone === activePass.phone && r.status !== 'pending'
+      ) ?? null
+    : null;
+
+  useEffect(() => {
+    const shouldPoll = (routeCounter && counterUnlocked) || Boolean(activePendingRequest);
+    if (!shouldPoll) return;
+    const id = setInterval(async () => {
+      const remote = await fetchRemoteCafeState();
+      if (remote) {
+        setAllPasses(remote.passes);
+        setStampRequests(remote.stampRequests);
+        setReviews(remote.reviews);
+      }
+    }, 5000);
+    return () => clearInterval(id);
+  }, [routeCounter, counterUnlocked, activePendingRequest]);
+
+  // Browser back/forward navigation
   useEffect(() => {
     const onPopState = () => {
       setRouteCounter(isCounterRoute());
@@ -107,15 +169,15 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Real-time sync between Customer page (/) and Counter page (/counter) across browser tabs
+  // Real-time same-device sync across browser tabs
   useEffect(() => {
-    const onStorage = () => syncAllFromStorage();
+    const onStorage = () => syncAllFromLocal();
     window.addEventListener('storage', onStorage);
 
     let channel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== 'undefined') {
       channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
-      channel.onmessage = () => syncAllFromStorage();
+      channel.onmessage = () => syncAllFromLocal();
     }
 
     return () => {
@@ -138,52 +200,30 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const activePass = activePhone ? allPasses[activePhone] ?? null : null;
-  const activePendingRequest = activePass
-    ? stampRequests.find(
-        (r) => r.phone === activePass.phone && r.status === 'pending'
-      ) ?? null
-    : null;
-  const lastResolvedRequest = activePass
-    ? stampRequests.find(
-        (r) => r.phone === activePass.phone && r.status !== 'pending'
-      ) ?? null
-    : null;
-
-  const refreshPasses = (updated?: CustomerPass | null) => {
-    const fresh = loadAllPasses();
-    setAllPasses(fresh);
-    if (updated) {
-      setActivePhoneState(updated.phone);
+  const applyServerState = (
+    res: Awaited<ReturnType<typeof postRemoteCafeAction>>
+  ) => {
+    if (res.state) {
+      setAllPasses(res.state.passes);
+      setStampRequests(res.state.stampRequests);
+      setReviews(res.state.reviews);
+    }
+    if (res.staffConfig) {
+      setStaffConfig(res.staffConfig);
     }
   };
 
-  const triggerStamp = (
-    phone: string,
-    source: StampSource,
-    note: string,
-    usedRequestCode?: string
+  const celebrateStamp = (
+    pass: CustomerPass,
+    unlockedTitle?: string | null
   ) => {
-    const { pass, newlyUnlocked } = addStampToPass(
-      phone,
-      source,
-      note,
-      usedRequestCode
-    );
-    if (!pass) return;
-
     const latestStamp = pass.stamps[pass.stamps.length - 1];
     if (latestStamp) {
       setJustStampedId(latestStamp.id);
       setTimeout(() => setJustStampedId(null), 1500);
     }
-
-    refreshPasses(pass);
-
-    if (newlyUnlocked.length > 0) {
-      setToast(
-        `5 Stamps Complete! Free Tea / Offer unlocked (${newlyUnlocked[0].code})`
-      );
+    if (unlockedTitle) {
+      setToast(`5 Stamps Complete! ${unlockedTitle}`);
     } else {
       setToast(
         `Stamp #${pass.stamps.length}/5 marked on ${pass.name.split(' ')[0]}’s Globe Pass!`
@@ -191,9 +231,22 @@ export default function App() {
     }
   };
 
-  const handleCreateOrLoadPass = (name: string, phone: string) => {
+  const handleCreateOrLoadPass = async (name: string, phone: string) => {
+    const remote = await postRemoteCafeAction({
+      action: 'upsertPass',
+      name,
+      phone,
+    });
+    if (remote.ok && remote.pass) {
+      applyServerState(remote);
+      setActivePhone(remote.pass.phone);
+      setActivePhoneState(remote.pass.phone);
+      setToast(`Welcome, ${remote.pass.name}! Your 5-Stamp Pass is synced.`);
+      return;
+    }
+
     const pass = createOrLoadPass(name, phone);
-    refreshPasses(pass);
+    syncAllFromLocal();
     setToast(`Welcome, ${pass.name}! Your 5-Stamp Pass is ready.`);
   };
 
@@ -202,48 +255,196 @@ export default function App() {
     setActivePhoneState('');
   };
 
-  const handleRequestOwnerStamp = (note: string) => {
-    if (!activePass) return;
-    const req = createStampRequest(activePass, note);
+  const handleRequestOwnerStamp = async (
+    note: string
+  ): Promise<{ ok: boolean; message?: string }> => {
+    if (!activePass) return { ok: false, message: 'Open your Stamp Pass first.' };
+
+    const remote = await postRemoteCafeAction({
+      action: 'requestStamp',
+      phone: activePass.phone,
+      note,
+    });
+    if (!remote.networkUnavailable) {
+      if (!remote.ok || !remote.request) {
+        return {
+          ok: false,
+          message: remote.error || 'Could not request stamp right now.',
+        };
+      }
+      applyServerState(remote);
+      setToast(
+        `Stamp request #${remote.request.requestCode} sent! Show it at the Counter.`
+      );
+      return { ok: true };
+    }
+
+    const local = createStampRequest(activePass, note);
+    if (!local.request) {
+      return { ok: false, message: local.error };
+    }
     setStampRequests(loadStampRequests());
     setToast(
-      `Stamp request #${req.requestCode} sent! Show Request ID #${req.requestCode} at the Counter.`
+      `Stamp request #${local.request.requestCode} sent! Show it at the Counter.`
     );
+    return { ok: true };
   };
 
-  const handleCancelStampRequest = () => {
+  const handleCancelStampRequest = async () => {
     if (!activePass) return;
+    const remote = await postRemoteCafeAction({
+      action: 'cancelRequest',
+      phone: activePass.phone,
+    });
+    if (!remote.networkUnavailable && remote.ok) {
+      applyServerState(remote);
+      return;
+    }
     const next = cancelPendingStampRequest(activePass.phone);
     setStampRequests(next);
   };
 
-  const handleResolveStampRequest = (
+  const handleUnlockCounter = async (
+    pin: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const remote = await postRemoteCafeAction({
+      action: 'unlockCounter',
+      pin,
+    });
+    if (!remote.networkUnavailable) {
+      if (!remote.ok) {
+        return { ok: false, error: remote.error || 'Incorrect PIN.' };
+      }
+      applyServerState(remote);
+      setCounterUnlocked(true);
+      setCounterPin(pin.trim());
+      try {
+        sessionStorage.setItem(SESSION_UNLOCK_KEY, '1');
+        sessionStorage.setItem(SESSION_PIN_KEY, pin.trim());
+      } catch {
+        // ignore
+      }
+      return { ok: true };
+    }
+
+    if (pin.trim() === staffConfig.pin) {
+      setCounterUnlocked(true);
+      setCounterPin(pin.trim());
+      try {
+        sessionStorage.setItem(SESSION_UNLOCK_KEY, '1');
+        sessionStorage.setItem(SESSION_PIN_KEY, pin.trim());
+      } catch {
+        // ignore
+      }
+      return { ok: true };
+    }
+    return { ok: false, error: 'Incorrect PIN. Try 1969.' };
+  };
+
+  const handleLockCounter = () => {
+    setCounterUnlocked(false);
+    setCounterPin('');
+    try {
+      sessionStorage.removeItem(SESSION_UNLOCK_KEY);
+      sessionStorage.removeItem(SESSION_PIN_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleResolveStampRequest = async (
     requestId: string,
     decision: 'approved' | 'declined'
   ) => {
+    const remote = await postRemoteCafeAction({
+      action: 'resolveRequest',
+      pin: counterPin || staffConfig.pin,
+      requestId,
+      decision,
+    });
+    if (!remote.networkUnavailable) {
+      if (!remote.ok) {
+        setToast(remote.error || 'Could not update request.');
+        return;
+      }
+      applyServerState(remote);
+      if (decision === 'approved') {
+        const req = remote.state?.stampRequests.find((r) => r.id === requestId);
+        const pass = req ? remote.state?.passes[req.phone] : undefined;
+        if (pass) {
+          celebrateStamp(
+            pass,
+            remote.unlocked ? `Free Tea / Offer unlocked (${remote.unlocked.code})` : null
+          );
+        }
+      } else {
+        setToast('Stamp request declined.');
+      }
+      return;
+    }
+
     const { requests, resolved } = resolveStampRequest(requestId, decision);
     setStampRequests(requests);
     if (!resolved) return;
 
     if (decision === 'approved') {
-      triggerStamp(
+      const res = addStampToPass(
         resolved.phone,
         'owner-confirmed',
         `Owner Confirmed · ${resolved.note}`,
         resolved.requestCode
+      );
+      if (res.error || !res.pass) {
+        setToast(res.error || 'Could not stamp pass.');
+        return;
+      }
+      syncAllFromLocal();
+      celebrateStamp(
+        res.pass,
+        res.newlyUnlocked[0]
+          ? `Free Tea / Offer unlocked (${res.newlyUnlocked[0].code})`
+          : null
       );
     } else {
       setToast(`Stamp request #${resolved.requestCode} declined.`);
     }
   };
 
-  const handleConfirmWithOwnerCode = (
+  const handleConfirmWithOwnerCode = async (
     requestCode: string,
     approvalCode: string
-  ): { ok: boolean; message: string } => {
+  ): Promise<{ ok: boolean; message: string }> => {
     if (!activePass) {
       return { ok: false, message: 'Open your Stamp Pass first.' };
     }
+
+    const remote = await postRemoteCafeAction({
+      action: 'confirmWithApprovalCode',
+      phone: activePass.phone,
+      requestCode,
+      approvalCode,
+    });
+    if (!remote.networkUnavailable) {
+      if (!remote.ok) {
+        return {
+          ok: false,
+          message: remote.error || 'Confirmation failed.',
+        };
+      }
+      applyServerState(remote);
+      const updated = remote.state?.passes[activePass.phone];
+      if (updated) {
+        celebrateStamp(
+          updated,
+          remote.unlocked ? `Free Tea / Offer unlocked (${remote.unlocked.code})` : null
+        );
+      }
+      return {
+        ok: true,
+        message: 'Confirmed by owner! Today’s 1 stamp has been marked.',
+      };
+    }
+
     if (activePass.usedRequestCodes?.includes(requestCode)) {
       return {
         ok: false,
@@ -255,36 +456,65 @@ export default function App() {
     if (approvalCode.trim().toUpperCase() !== expected) {
       return {
         ok: false,
-        message:
-          'Owner confirmation code did not match. Ask the counter to check Request #' +
-          requestCode +
-          '.',
+        message: `Owner confirmation code did not match Request #${requestCode}.`,
       };
     }
 
-    if (activePendingRequest && activePendingRequest.requestCode === requestCode) {
-      const { requests } = resolveStampRequest(activePendingRequest.id, 'approved');
-      setStampRequests(requests);
-    }
-
-    triggerStamp(
+    const res = addStampToPass(
       activePass.phone,
       'owner-confirmed',
       `Owner Confirmed #${requestCode}`,
       requestCode
     );
+    if (res.error || !res.pass) {
+      return { ok: false, message: res.error || 'Only 1 stamp allowed per day.' };
+    }
+    if (activePendingRequest && activePendingRequest.requestCode === requestCode) {
+      resolveStampRequest(activePendingRequest.id, 'approved');
+    }
+    syncAllFromLocal();
+    celebrateStamp(
+      res.pass,
+      res.newlyUnlocked[0]
+        ? `Free Tea / Offer unlocked (${res.newlyUnlocked[0].code})`
+        : null
+    );
     return {
       ok: true,
-      message: 'Confirmed by owner! 1 stamp has been marked on your card.',
+      message: 'Confirmed by owner! Today’s 1 stamp has been marked.',
     };
   };
 
-  const handleRedeemDailyCode = (
+  const handleRedeemDailyCode = async (
     rawCode: string
-  ): { ok: boolean; message: string } => {
+  ): Promise<{ ok: boolean; message: string }> => {
     if (!activePass) {
       return { ok: false, message: 'Open your Stamp Pass first.' };
     }
+
+    const remote = await postRemoteCafeAction({
+      action: 'redeemDailyCode',
+      phone: activePass.phone,
+      code: rawCode,
+    });
+    if (!remote.networkUnavailable) {
+      if (!remote.ok) {
+        return { ok: false, message: remote.error || 'Could not apply code.' };
+      }
+      applyServerState(remote);
+      const updated = remote.state?.passes[activePass.phone];
+      if (updated) {
+        celebrateStamp(
+          updated,
+          remote.unlocked ? `Free Tea / Offer unlocked (${remote.unlocked.code})` : null
+        );
+      }
+      return {
+        ok: true,
+        message: 'Today’s 1 stamp marked! Enjoy your visit at Globe Bakers & Café.',
+      };
+    }
+
     const clean = rawCode.trim().toUpperCase();
     if (clean !== staffConfig.dailyCode.toUpperCase()) {
       return {
@@ -293,63 +523,127 @@ export default function App() {
       };
     }
 
-    triggerStamp(activePass.phone, 'daily-code', `Code ${clean}`);
+    const res = addStampToPass(activePass.phone, 'daily-code', `Code ${clean}`);
+    if (res.error || !res.pass) {
+      return { ok: false, message: res.error || 'Only 1 stamp allowed per day.' };
+    }
+    syncAllFromLocal();
+    celebrateStamp(
+      res.pass,
+      res.newlyUnlocked[0]
+        ? `Free Tea / Offer unlocked (${res.newlyUnlocked[0].code})`
+        : null
+    );
     return {
       ok: true,
-      message: 'Stamped! Enjoy your visit at Globe Bakers & Café.',
+      message: 'Today’s 1 stamp marked! Enjoy your visit at Globe Bakers & Café.',
     };
   };
 
-  const handleClaimGoogleBonus = () => {
-    if (!activePass) {
-      setToast('Open your Stamp Card below to claim your +1 Google Review Stamp.');
-      return;
-    }
-    if (activePass.claimedGoogleBonus) return;
-    triggerStamp(activePass.phone, 'google-review', 'Google Review Bonus');
-  };
-
-  const handleClaimInstagramBonus = () => {
-    if (!activePass) {
-      setToast('Open your Stamp Card below to claim your +1 Instagram Stamp.');
-      return;
-    }
-    if (activePass.claimedInstagramBonus) return;
-    triggerStamp(activePass.phone, 'instagram', 'Instagram Follow Bonus');
-  };
-
-  const handleSubmitReview = (
+  const handleSubmitReview = async (
     review: Omit<GuestReview, 'id' | 'createdAt'>
   ) => {
+    const remote = await postRemoteCafeAction({
+      action: 'submitReview',
+      ...review,
+    });
+    if (!remote.networkUnavailable && remote.ok) {
+      applyServerState(remote);
+      return;
+    }
     const updated = saveReview(review);
     setReviews(updated);
   };
 
-  const handleUpdateStaffConfig = (next: StaffConfig) => {
+  const handleRotateDailyCode = async () => {
+    const remote = await postRemoteCafeAction({
+      action: 'rotateDailyCode',
+      pin: counterPin || staffConfig.pin,
+    });
+    if (!remote.networkUnavailable && remote.ok) {
+      applyServerState(remote);
+      return;
+    }
+    const suffix = Math.floor(100 + Math.random() * 900);
+    const next = { ...staffConfig, dailyCode: `GLB${suffix}` };
     saveStaffConfig(next);
     setStaffConfig(next);
   };
 
-  const handleStaffStamp = (phone: string, note: string) => {
-    triggerStamp(phone, 'owner-confirmed', note);
+  const handleStaffStamp = async (phone: string, note: string) => {
+    const remote = await postRemoteCafeAction({
+      action: 'staffStamp',
+      pin: counterPin || staffConfig.pin,
+      phone,
+      note,
+    });
+    if (!remote.networkUnavailable) {
+      if (!remote.ok) {
+        setToast(remote.error || 'Only 1 stamp allowed per day.');
+        return;
+      }
+      applyServerState(remote);
+      const updated = remote.state?.passes[phone];
+      if (updated) {
+        celebrateStamp(
+          updated,
+          remote.unlocked ? `Free Tea / Offer unlocked (${remote.unlocked.code})` : null
+        );
+      }
+      return;
+    }
+
+    const res = addStampToPass(phone, 'owner-confirmed' as StampSource, note);
+    if (res.error || !res.pass) {
+      setToast(res.error || 'Only 1 stamp allowed per day.');
+      return;
+    }
+    syncAllFromLocal();
+    celebrateStamp(
+      res.pass,
+      res.newlyUnlocked[0]
+        ? `Free Tea / Offer unlocked (${res.newlyUnlocked[0].code})`
+        : null
+    );
   };
 
-  const handleRedeemReward = (phone: string, rewardId: string) => {
+  const handleRedeemReward = async (phone: string, rewardId: string) => {
+    const remote = await postRemoteCafeAction({
+      action: 'redeemReward',
+      pin: counterPin || staffConfig.pin,
+      phone,
+      rewardId,
+    });
+    if (!remote.networkUnavailable) {
+      if (remote.ok) {
+        applyServerState(remote);
+        setToast('Free Tea / Offer voucher verified & redeemed!');
+      }
+      return;
+    }
+
     const updated = markRewardRedeemed(phone, rewardId);
     if (updated) {
-      refreshPasses(updated.phone === activePhone ? updated : null);
+      syncAllFromLocal();
       setToast('Free Tea / Offer voucher verified & redeemed!');
     }
   };
 
-  const handleImportGuestPayload = (payload: GuestTransferPayload) => {
+  const handleImportGuestPayload = async (payload: GuestTransferPayload) => {
+    const remote = await postRemoteCafeAction({
+      action: 'upsertPass',
+      name: payload.name,
+      phone: payload.phone,
+    });
+    if (!remote.networkUnavailable && remote.ok && remote.pass) {
+      applyServerState(remote);
+      setImportedGuestPhone(remote.pass.phone);
+      return;
+    }
+
     const imported = importGuestToCounter(payload);
     setImportedGuestPhone(imported.phone);
-    syncAllFromStorage();
-  };
-
-  const jumpToStampPass = () => {
-    document.getElementById('stamp-club')?.scrollIntoView({ behavior: 'smooth' });
+    syncAllFromLocal();
   };
 
   return (
@@ -362,10 +656,14 @@ export default function App() {
           stampRequests={stampRequests}
           reviews={reviews}
           staffConfig={staffConfig}
+          unlocked={counterUnlocked}
+          activePin={counterPin}
           importedGuestPhone={importedGuestPhone}
+          onUnlockCounter={handleUnlockCounter}
+          onLockCounter={handleLockCounter}
           onNavigateHome={() => navigate('/')}
           onImportGuestPayload={handleImportGuestPayload}
-          onUpdateStaffConfig={handleUpdateStaffConfig}
+          onRotateDailyCode={handleRotateDailyCode}
           onResolveStampRequest={handleResolveStampRequest}
           onStaffStamp={handleStaffStamp}
           onRedeemReward={handleRedeemReward}
@@ -384,16 +682,12 @@ export default function App() {
               reviews={reviews}
               activePass={activePass}
               onSubmitReview={handleSubmitReview}
-              onClaimGoogleBonus={handleClaimGoogleBonus}
-              onClaimInstagramBonus={handleClaimInstagramBonus}
-              onJumpToStampPass={jumpToStampPass}
             />
 
             <StampPassport
               activePass={activePass}
               pendingRequest={activePendingRequest}
               lastResolvedRequest={lastResolvedRequest}
-              dailyCodeHint={staffConfig.dailyCode}
               justStampedId={justStampedId}
               onCreateOrLoadPass={handleCreateOrLoadPass}
               onSwitchUser={handleSwitchUser}
@@ -401,8 +695,6 @@ export default function App() {
               onCancelStampRequest={handleCancelStampRequest}
               onConfirmWithOwnerCode={handleConfirmWithOwnerCode}
               onRedeemDailyCode={handleRedeemDailyCode}
-              onClaimGoogleBonus={handleClaimGoogleBonus}
-              onClaimInstagramBonus={handleClaimInstagramBonus}
             />
 
             <CafeShowcase />

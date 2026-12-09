@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
+  CalendarCheck,
   Check,
   CheckCircle2,
   Coffee,
@@ -29,6 +30,7 @@ import type {
 import {
   computeApprovalCode,
   decodeGuestTransferParam,
+  hasStampedToday,
   type GuestTransferPayload,
 } from '../utils/storage';
 
@@ -37,42 +39,42 @@ interface CounterPageProps {
   stampRequests: StampRequest[];
   reviews: GuestReview[];
   staffConfig: StaffConfig;
+  unlocked: boolean;
+  activePin: string;
   importedGuestPhone: string | null;
+  onUnlockCounter: (pin: string) => Promise<{ ok: boolean; error?: string }>;
+  onLockCounter: () => void;
   onNavigateHome: () => void;
-  onImportGuestPayload: (payload: GuestTransferPayload) => void;
-  onUpdateStaffConfig: (next: StaffConfig) => void;
+  onImportGuestPayload: (payload: GuestTransferPayload) => Promise<void>;
+  onRotateDailyCode: () => Promise<void>;
   onResolveStampRequest: (
     requestId: string,
     decision: 'approved' | 'declined'
-  ) => void;
-  onStaffStamp: (phone: string, note: string) => void;
-  onRedeemReward: (phone: string, rewardId: string) => void;
+  ) => Promise<void>;
+  onStaffStamp: (phone: string, note: string) => Promise<void>;
+  onRedeemReward: (phone: string, rewardId: string) => Promise<void>;
 }
-
-const SESSION_UNLOCK_KEY = 'globe_counter_unlocked_v1';
 
 export function CounterPage({
   allPasses,
   stampRequests,
   reviews,
   staffConfig,
+  unlocked,
+  activePin,
   importedGuestPhone,
+  onUnlockCounter,
+  onLockCounter,
   onNavigateHome,
   onImportGuestPayload,
-  onUpdateStaffConfig,
+  onRotateDailyCode,
   onResolveStampRequest,
   onStaffStamp,
   onRedeemReward,
 }: CounterPageProps) {
-  const [unlocked, setUnlocked] = useState<boolean>(() => {
-    try {
-      return sessionStorage.getItem(SESSION_UNLOCK_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
   const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
 
   const [tab, setTab] = useState<'customers' | 'requests' | 'feedback' | 'standee'>(
     'customers'
@@ -152,58 +154,37 @@ export function CounterPage({
   const cleanGuestReq = guestReqInput.replace(/\D/g, '');
   const generatedApprovalCode =
     cleanGuestReq.length === 4
-      ? computeApprovalCode(cleanGuestReq, staffConfig.pin)
+      ? computeApprovalCode(cleanGuestReq, activePin || staffConfig.pin)
       : null;
 
   const siteUrl =
     typeof window !== 'undefined'
       ? window.location.origin
-      : 'https://globecafebkt.vercel.app';
+      : 'https://globe-bakers-cafe-bkt.vercel.app';
 
-  const handlePinSubmit = (e: FormEvent) => {
+  const handlePinSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (pinInput.trim() === staffConfig.pin) {
-      setUnlocked(true);
-      setPinError(false);
+    setUnlocking(true);
+    setPinError(null);
+    const res = await onUnlockCounter(pinInput);
+    setUnlocking(false);
+    if (res.ok) {
       setPinInput('');
-      try {
-        sessionStorage.setItem(SESSION_UNLOCK_KEY, '1');
-      } catch {
-        // ignore
-      }
     } else {
-      setPinError(true);
+      setPinError(res.error || 'Incorrect PIN. Try 1969.');
     }
   };
 
-  const handleLock = () => {
-    setUnlocked(false);
-    try {
-      sessionStorage.removeItem(SESSION_UNLOCK_KEY);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleRotateCode = () => {
-    const suffix = Math.floor(100 + Math.random() * 900);
-    onUpdateStaffConfig({
-      ...staffConfig,
-      dailyCode: `GLB${suffix}`,
-    });
-  };
-
-  const handleVerifyLookup = (e: FormEvent) => {
+  const handleVerifyLookup = async (e: FormEvent) => {
     e.preventDefault();
     const raw = verifyInput.trim();
     if (!raw) return;
 
-    // 1. Check if pasted a Counter QR URL (?guest=...)
     const guestMatch = /[?&]guest=([^&]+)/.exec(raw);
     if (guestMatch) {
       const payload = decodeGuestTransferParam(decodeURIComponent(guestMatch[1]));
       if (payload) {
-        onImportGuestPayload(payload);
+        await onImportGuestPayload(payload);
         setSearchQuery(payload.phone);
         setVerifyFeedback(
           `Verified & synced ${payload.name} (${payload.memberId}) from QR link.`
@@ -213,7 +194,6 @@ export function CounterPage({
       }
     }
 
-    // 2. Check if matching a 4-digit Request ID
     const reqHit = pendingRequests.find((r) => r.requestCode === raw.replace('#', ''));
     if (reqHit) {
       setSearchQuery(reqHit.phone);
@@ -224,7 +204,6 @@ export function CounterPage({
       return;
     }
 
-    // 3. Check if matching a voucher code or phone/memberId
     const upper = raw.toUpperCase();
     const voucherOwner = passList.find((p) =>
       p.redemptions.some((r) => r.code.toUpperCase() === upper)
@@ -245,7 +224,6 @@ export function CounterPage({
 
   return (
     <div className="min-h-screen bg-forest-deep text-cream">
-      {/* Counter Top Bar */}
       <header className="no-print sticky top-0 z-40 border-b border-cream/12 bg-forest-deep/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
@@ -264,7 +242,7 @@ export function CounterPage({
                 </span>
               </div>
               <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-cream/60">
-                Customer Data, Stamp Confirmation &amp; 5-Stamp Tea Offer Verification
+                Cross-Device Customer Data · 1 Stamp/Day · 5-Stamp Offer Verification
               </p>
             </div>
           </div>
@@ -281,7 +259,7 @@ export function CounterPage({
             {unlocked && (
               <button
                 type="button"
-                onClick={handleLock}
+                onClick={onLockCounter}
                 className="inline-flex items-center gap-1.5 rounded-full border border-gold/40 bg-gold/15 px-3.5 py-2 text-xs font-medium text-gold-light transition hover:bg-gold/25"
               >
                 <Lock className="h-3.5 w-3.5" />
@@ -302,8 +280,8 @@ export function CounterPage({
               Counter Staff Verification
             </h1>
             <p className="mt-2 text-xs leading-relaxed text-cream/75">
-              Enter your Café Counter PIN to view customer data, confirm visit stamps, and
-              verify 5-stamp tea &amp; offer vouchers.
+              Enter your Café Counter PIN to view synced customer data across all devices,
+              confirm daily visit stamps (max 1/day), and redeem 5-stamp tea offers.
             </p>
             <p className="mt-2 font-mono text-xs text-gold-light">
               Default PIN: <code className="rounded bg-cream/10 px-2 py-0.5">1969</code>
@@ -319,22 +297,20 @@ export function CounterPage({
                 className="w-full rounded-2xl border border-cream/20 bg-forest-deep px-4 py-3 text-center font-mono text-xl tracking-[0.45em] text-cream focus:border-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
               />
               {pinError && (
-                <p className="text-xs font-medium text-red-300">
-                  Incorrect PIN. Try 1969.
-                </p>
+                <p className="text-xs font-medium text-red-300">{pinError}</p>
               )}
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-gold px-6 py-3 text-sm font-semibold text-ink transition hover:bg-gold-light"
+                disabled={unlocking}
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-gold px-6 py-3 text-sm font-semibold text-ink transition hover:bg-gold-light disabled:opacity-60"
               >
                 <KeyRound className="h-4 w-4" />
-                <span>Open Counter Dashboard</span>
+                <span>{unlocking ? 'Verifying...' : 'Open Counter Dashboard'}</span>
               </button>
             </form>
           </div>
         ) : (
           <div className="space-y-8">
-            {/* Highlighted Guest Imported via QR Scan */}
             {highlightedGuest && (
               <div className="no-print rounded-3xl border-2 border-gold bg-cream p-5 text-ink shadow-xl sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
@@ -360,19 +336,26 @@ export function CounterPage({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onStaffStamp(
-                          highlightedGuest.phone,
-                          'Counter QR Verified'
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-full bg-forest px-4 py-2 text-xs font-semibold text-cream hover:bg-forest-mid"
-                    >
-                      <Stamp className="h-3.5 w-3.5 text-gold-light" />
-                      <span>Mark +1 Stamp</span>
-                    </button>
+                    {hasStampedToday(highlightedGuest) ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-forest/30 bg-forest/10 px-4 py-2 text-xs font-semibold text-forest">
+                        <CalendarCheck className="h-3.5 w-3.5" />
+                        <span>1 Stamp Done Today</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onStaffStamp(
+                            highlightedGuest.phone,
+                            'Counter QR Verified'
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full bg-forest px-4 py-2 text-xs font-semibold text-cream hover:bg-forest-mid"
+                      >
+                        <Stamp className="h-3.5 w-3.5 text-gold-light" />
+                        <span>Mark +1 Stamp</span>
+                      </button>
+                    )}
                     {highlightedGuest.redemptions
                       .filter((r) => !r.redeemedAt)
                       .map((r) => (
@@ -393,7 +376,6 @@ export function CounterPage({
               </div>
             )}
 
-            {/* Live Counter Metrics */}
             <div className="no-print grid grid-cols-2 gap-4 lg:grid-cols-4">
               <div className="rounded-2xl border border-cream/12 bg-forest p-4">
                 <div className="flex items-center justify-between text-gold-light">
@@ -441,7 +423,6 @@ export function CounterPage({
               </div>
             </div>
 
-            {/* Quick Verification Bar */}
             <form
               onSubmit={handleVerifyLookup}
               className="no-print rounded-3xl border border-gold/35 bg-forest p-5"
@@ -478,7 +459,6 @@ export function CounterPage({
               )}
             </form>
 
-            {/* Navigation Tabs */}
             <div className="no-print flex flex-wrap gap-2 border-b border-cream/12 pb-4">
               <button
                 type="button"
@@ -533,7 +513,6 @@ export function CounterPage({
               </button>
             </div>
 
-            {/* TAB 1: Customer Data & Verification */}
             {tab === 'customers' && (
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -575,11 +554,10 @@ export function CounterPage({
                   <div className="rounded-3xl border border-cream/12 bg-forest p-8 text-center">
                     <Users className="mx-auto h-10 w-10 text-cream/35" />
                     <p className="mt-3 text-sm text-cream/80">
-                      No matching customer passes found on this counter device yet.
+                      No matching customer passes found yet.
                     </p>
                     <p className="mt-1 text-xs text-cream/55">
-                      Customers appear here as soon as they activate their 5-Stamp Pass on this
-                      device or you scan their Counter QR.
+                      Customers synced from any phone or QR code appear here automatically.
                     </p>
                   </div>
                 ) : (
@@ -590,6 +568,7 @@ export function CounterPage({
                       const pendingReq = pendingRequests.find(
                         (r) => r.phone === p.phone
                       );
+                      const stampedToday = hasStampedToday(p);
 
                       return (
                         <article
@@ -605,6 +584,12 @@ export function CounterPage({
                                 <span className="font-mono text-[11px] text-cream/50">
                                   · Card #{p.cardNumber}
                                 </span>
+                                {stampedToday && (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-sage/50 bg-sage/20 px-2.5 py-0.5 font-mono text-[10px] text-cream">
+                                    <CalendarCheck className="h-3 w-3 text-gold-light" />
+                                    1/1 Today
+                                  </span>
+                                )}
                                 {pendingReq && (
                                   <span className="rounded-full bg-gold/20 px-2.5 py-0.5 font-mono text-[10px] text-gold-light">
                                     Pending #{pendingReq.requestCode}
@@ -631,7 +616,6 @@ export function CounterPage({
                               </p>
                             </div>
 
-                            {/* 5-dot stamp progress + Counter actions */}
                             <div className="flex flex-wrap items-center gap-3">
                               <div className="flex items-center gap-1.5 rounded-full border border-cream/15 bg-forest-deep px-3 py-1.5">
                                 {Array.from({ length: STAMP_CARD_SIZE }).map((_, idx) => (
@@ -649,7 +633,12 @@ export function CounterPage({
                                 </span>
                               </div>
 
-                              {pendingReq ? (
+                              {stampedToday ? (
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-cream/20 bg-forest-deep px-4 py-2 text-xs text-cream/65">
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-gold-light" />
+                                  <span>Stamped Today</span>
+                                </span>
+                              ) : pendingReq ? (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -675,7 +664,6 @@ export function CounterPage({
                             </div>
                           </div>
 
-                          {/* Vouchers / Offers row */}
                           {(unredeemed.length > 0 || redeemed.length > 0) && (
                             <div className="mt-4 grid gap-2.5 border-t border-cream/10 pt-4 sm:grid-cols-2">
                               {unredeemed.map((r) => (
@@ -726,7 +714,6 @@ export function CounterPage({
               </div>
             )}
 
-            {/* TAB 2: Pending Stamp Confirmations & Daily Code */}
             {tab === 'requests' && (
               <div className="grid gap-6 lg:grid-cols-12">
                 <div className="space-y-4 lg:col-span-7">
@@ -736,49 +723,63 @@ export function CounterPage({
                     </h2>
                     {pendingRequests.length === 0 ? (
                       <p className="mt-3 text-xs text-cream/70">
-                        No pending requests right now. When a customer taps “Request 1 Stamp
-                        from Owner”, it appears here in real time.
+                        No pending requests right now. When a customer taps “Request Today’s 1
+                        Stamp” on any phone, it syncs here automatically.
                       </p>
                     ) : (
                       <div className="mt-4 space-y-3">
-                        {pendingRequests.map((req) => (
-                          <div
-                            key={req.id}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold/30 bg-forest-deep p-4"
-                          >
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="rounded bg-gold/20 px-2 py-0.5 font-mono text-xs font-bold text-gold-light">
-                                  #{req.requestCode}
-                                </span>
-                                <p className="text-sm font-semibold text-cream">
-                                  {req.memberName}
+                        {pendingRequests.map((req) => {
+                          const pass = allPasses[req.phone];
+                          const stampedToday = hasStampedToday(pass);
+                          return (
+                            <div
+                              key={req.id}
+                              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold/30 bg-forest-deep p-4"
+                            >
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="rounded bg-gold/20 px-2 py-0.5 font-mono text-xs font-bold text-gold-light">
+                                    #{req.requestCode}
+                                  </span>
+                                  <p className="text-sm font-semibold text-cream">
+                                    {req.memberName}
+                                  </p>
+                                </div>
+                                <p className="mt-1 text-xs text-cream/75">
+                                  Order: {req.note} · +91 {req.phone} ({req.memberId})
                                 </p>
                               </div>
-                              <p className="mt-1 text-xs text-cream/75">
-                                Order: {req.note} · +91 {req.phone} ({req.memberId})
-                              </p>
+                              <div className="flex items-center gap-2">
+                                {stampedToday ? (
+                                  <span className="rounded-full border border-cream/20 px-3 py-1.5 font-mono text-[11px] text-cream/65">
+                                    Already stamped today
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onResolveStampRequest(req.id, 'approved')
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-full bg-gold px-4 py-2 text-xs font-semibold text-ink hover:bg-gold-light"
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                    <span>Confirm +1 Stamp</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onResolveStampRequest(req.id, 'declined')
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full border border-cream/20 px-3 py-2 text-xs text-cream/75 hover:bg-red-950/50 hover:text-red-200"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  <span>Decline</span>
+                                </button>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => onResolveStampRequest(req.id, 'approved')}
-                                className="inline-flex items-center gap-1.5 rounded-full bg-gold px-4 py-2 text-xs font-semibold text-ink hover:bg-gold-light"
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                                <span>Confirm +1 Stamp</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onResolveStampRequest(req.id, 'declined')}
-                                className="inline-flex items-center gap-1 rounded-full border border-cream/20 px-3 py-2 text-xs text-cream/75 hover:bg-red-950/50 hover:text-red-200"
-                              >
-                                <XCircle className="h-3.5 w-3.5" />
-                                <span>Decline</span>
-                              </button>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -787,11 +788,11 @@ export function CounterPage({
                 <div className="space-y-4 lg:col-span-5">
                   <div className="rounded-3xl border border-cream/15 bg-forest p-6">
                     <p className="font-mono text-xs uppercase tracking-[0.16em] text-gold-light">
-                      Two-Phone Stamp Confirmation
+                      Two-Phone Confirmation Code
                     </p>
                     <p className="mt-1.5 text-xs text-cream/75">
-                      Customer requesting from their own mobile? Type their 4-digit Request ID
-                      to get their one-time confirmation code:
+                      Type the guest’s 4-digit Request ID to generate their one-time
+                      confirmation code:
                     </p>
                     <input
                       type="text"
@@ -825,7 +826,7 @@ export function CounterPage({
                     </div>
                     <button
                       type="button"
-                      onClick={handleRotateCode}
+                      onClick={onRotateDailyCode}
                       className="inline-flex items-center gap-1.5 rounded-full border border-cream/20 bg-cream/10 px-4 py-2 text-xs font-medium text-cream hover:bg-cream/20"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
@@ -836,7 +837,6 @@ export function CounterPage({
               </div>
             )}
 
-            {/* TAB 3: Owner Feedback Inbox */}
             {tab === 'feedback' && (
               <div className="space-y-3">
                 {privateNotes.length === 0 ? (
@@ -866,7 +866,6 @@ export function CounterPage({
               </div>
             )}
 
-            {/* TAB 4: Printable Standee */}
             {tab === 'standee' && (
               <div className="space-y-4">
                 <div className="print-only-standee mx-auto max-w-sm rounded-3xl border-2 border-gold bg-cream p-6 text-center text-ink">
@@ -884,7 +883,7 @@ export function CounterPage({
 
                   <p className="mt-3 text-xs font-medium text-ink/80">
                     Scan to Review Us on Google, Follow {CAFE_BRAND.instagramHandle} &amp;
-                    Collect 5 Stamps for Free Kulhad Tea or a Café Offer!
+                    Collect 5 Stamps (1/day) for Free Kulhad Tea or a Café Offer!
                   </p>
 
                   <div className="mx-auto mt-4 inline-block rounded-2xl border border-forest/20 bg-white p-3">
