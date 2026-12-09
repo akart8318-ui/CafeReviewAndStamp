@@ -248,14 +248,17 @@ export function CounterPage({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onNavigateHome}
-              className="inline-flex items-center gap-1.5 rounded-full border border-cream/20 bg-cream/5 px-4 py-2 text-xs font-medium text-cream transition hover:bg-cream/15"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Customer Page</span>
-            </button>
+            {typeof window !== 'undefined' &&
+              !window.matchMedia('(display-mode: standalone)').matches && (
+                <button
+                  type="button"
+                  onClick={onNavigateHome}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-cream/20 bg-cream/5 px-4 py-2 text-xs font-medium text-cream transition hover:bg-cream/15"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Customer Page</span>
+                </button>
+              )}
             {unlocked && (
               <button
                 type="button"

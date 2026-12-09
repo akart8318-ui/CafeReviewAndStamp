@@ -1,0 +1,35 @@
+{
+  "id": "/counter",
+  "name": "Globe Counter — Bakers & Café",
+  "short_name": "Globe Counter",
+  "description": "Permanent Counter Staff Portal for Globe Bakers & Café | BKT (Est. 1969) to verify customer stamps, QR passes, and 5-stamp tea offers.",
+  "start_url": "/counter",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0F231C",
+  "theme_color": "#173329",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["business", "food", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
