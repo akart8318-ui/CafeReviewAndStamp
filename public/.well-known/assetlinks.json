@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.globe_bakers_cafe_bkt.counter",
+        "sha256_cert_fingerprints": ["65:DE:24:C2:54:74:90:7F:AC:CD:64:22:0B:80:78:22:0F:70:72:D1:A9:74:9F:3A:CA:1A:FA:54:C8:0E:FF:12"]
+      }
+    }]
