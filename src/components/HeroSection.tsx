@@ -63,7 +63,7 @@ export function HeroSection({ customerStamps, memberName }: HeroSectionProps) {
               <Award className="h-4 w-4 text-forest" />
               <span>
                 {memberName
-                  ? `Open ${memberName.split(' ')[0]}’s Stamp Card (${customerStamps}/8)`
+                  ? `Open ${memberName.split(' ')[0]}’s Stamp Card (${customerStamps}/5)`
                   : 'Open Your Stamp Card'}
               </span>
               <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
@@ -109,10 +109,10 @@ export function HeroSection({ customerStamps, memberName }: HeroSectionProps) {
             </div>
             <div>
               <dt className="font-mono text-[11px] uppercase tracking-[0.16em] text-cream/55">
-                Full Card
+                Free Tea / Offer
               </dt>
               <dd className="mt-1 font-serif text-3xl text-cream sm:text-4xl">
-                <CountUp to={8} from={0} duration={1} suffix=" Stamps" trigger="load" />
+                <CountUp to={5} from={0} duration={1} suffix=" Stamps" trigger="load" />
               </dd>
             </div>
           </dl>
@@ -157,10 +157,10 @@ export function HeroSection({ customerStamps, memberName }: HeroSectionProps) {
                       Self-Service · Fresh Daily
                     </p>
                     <p className="mt-1 font-serif text-xl text-cream">
-                      Scan, Review &amp; Earn Free Chai or Patties
+                      Scan, Review &amp; Earn Free Tea or Café Offers
                     </p>
                     <p className="mt-1 text-xs text-cream/75">
-                      Unlock your first treat at just 3 stamps.
+                      Complete 5 stamps to unlock a complimentary tea or special offer.
                     </p>
                   </div>
                 </div>

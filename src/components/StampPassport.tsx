@@ -2,9 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Award,
+  Check,
   CheckCircle2,
   Clock,
   Coffee,
+  Copy,
   Gift,
   KeyRound,
   LogOut,
@@ -22,6 +24,7 @@ import {
   STAMP_MILESTONES,
 } from '../data/cafeData';
 import type { CustomerPass, StampEntry, StampRequest } from '../types';
+import { buildCounterVerifyUrl } from '../utils/storage';
 import ClickSpark from './reactbits/ClickSpark/ClickSpark';
 
 interface StampPassportProps {
@@ -41,7 +44,7 @@ interface StampPassportProps {
   onRedeemDailyCode: (code: string) => { ok: boolean; message: string };
   onClaimGoogleBonus: () => void;
   onClaimInstagramBonus: () => void;
-  onOpenBarista: () => void;
+  onNavigateCounter: () => void;
 }
 
 const SOURCE_LABELS: Record<StampEntry['source'], string> = {
@@ -65,7 +68,7 @@ export function StampPassport({
   onRedeemDailyCode,
   onClaimGoogleBonus,
   onClaimInstagramBonus,
-  onOpenBarista,
+  onNavigateCounter,
 }: StampPassportProps) {
   const [nameInput, setNameInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
@@ -83,6 +86,7 @@ export function StampPassport({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [copiedQrLink, setCopiedQrLink] = useState(false);
 
   const handleJoin = (e: FormEvent) => {
     e.preventDefault();
@@ -133,16 +137,25 @@ export function StampPassport({
   const activeRewards =
     activePass?.redemptions.filter((r) => !r.redeemedAt) ?? [];
 
-  const passQrValue = activePass
-    ? JSON.stringify({
-        cafe: 'Globe Bakers & Café BKT',
-        memberId: activePass.memberId,
-        name: activePass.name,
-        phone: activePass.phone,
-        stamps: `${stampCount}/${STAMP_CARD_SIZE}`,
-        pendingReq: pendingRequest?.requestCode ?? null,
-      })
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://globecafebkt.vercel.app';
+  const passVerifyUrl = activePass
+    ? buildCounterVerifyUrl(activePass, pendingRequest, origin)
     : '';
+
+  const handleCopyVerifyLink = async () => {
+    if (!passVerifyUrl) return;
+    try {
+      await navigator.clipboard.writeText(passVerifyUrl);
+      setCopiedQrLink(true);
+      setTimeout(() => setCopiedQrLink(false), 2200);
+    } catch {
+      setCopiedQrLink(false);
+    }
+  };
+
+  const primaryMilestone = STAMP_MILESTONES[0];
+  const offerUnlocked = stampCount >= STAMP_CARD_SIZE || activeRewards.length > 0;
 
   return (
     <section
@@ -156,48 +169,50 @@ export function StampPassport({
               Globe Loyalty Club · Est. 1969
             </p>
             <h2 className="mt-2 font-serif text-3xl tracking-tight text-cream sm:text-5xl">
-              Your Heritage Stamp Passport
+              5-Stamp Tea &amp; Offer Passport
             </h2>
           </div>
           <p className="max-w-md text-sm text-cream/75">
-            Visit the café, request your stamp, and once the owner confirms your order at the
-            counter, 1 stamp is marked onto your passport.
+            Collect 5 stamps after owner confirmation at the counter and unlock a{' '}
+            <strong className="text-cream">complimentary Kulhad Tea or Special Café Offer</strong>.
           </p>
         </div>
 
-        {/* Reward Milestone Strip */}
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
-          {STAMP_MILESTONES.map((m) => {
-            const unlocked = stampCount >= m.stampsRequired;
-            return (
-              <div
-                key={m.stampsRequired}
-                className={`rounded-2xl border p-4 transition ${
-                  unlocked
-                    ? 'border-gold bg-gold/15 text-cream'
-                    : 'border-cream/12 bg-forest/65 text-cream/80'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-gold-light">
-                    {m.stampsRequired} Stamps · {m.badge}
-                  </span>
-                  {unlocked ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-gold px-2.5 py-0.5 font-mono text-[10px] font-semibold text-ink">
-                      <CheckCircle2 className="h-3 w-3" />
-                      Unlocked
-                    </span>
-                  ) : (
-                    <span className="font-mono text-[11px] text-cream/50">
-                      {Math.max(0, m.stampsRequired - stampCount)} to go
-                    </span>
-                  )}
-                </div>
-                <p className="mt-2 font-serif text-xl text-cream">{m.title}</p>
-                <p className="mt-1 text-xs text-cream/75">{m.reward}</p>
-              </div>
-            );
-          })}
+        {/* 5-Stamp Offer Highlight Banner */}
+        <div
+          className={`mt-8 flex flex-col justify-between gap-4 rounded-2xl border p-5 sm:flex-row sm:items-center ${
+            offerUnlocked
+              ? 'border-gold bg-gold/15 text-cream'
+              : 'border-cream/15 bg-forest/70 text-cream/90'
+          }`}
+        >
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gold/20 text-gold-light">
+              <Gift className="h-5 w-5" />
+            </div>
+            <div>
+              <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-gold-light">
+                {primaryMilestone.badge} · Complete 5 Stamps
+              </span>
+              <h3 className="mt-0.5 font-serif text-2xl text-cream">
+                {primaryMilestone.title}
+              </h3>
+              <p className="text-xs text-cream/75">{primaryMilestone.reward}</p>
+            </div>
+          </div>
+          <div className="shrink-0">
+            {offerUnlocked ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-gold px-4 py-2 font-mono text-xs font-semibold text-ink">
+                <CheckCircle2 className="h-4 w-4" />
+                Offer Unlocked — Show at Counter
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-2 rounded-full border border-cream/20 bg-forest-deep px-4 py-2 font-mono text-xs text-cream/85">
+                {STAMP_CARD_SIZE - stampCount} more stamp
+                {STAMP_CARD_SIZE - stampCount === 1 ? '' : 's'} to Free Tea / Offer
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Main Passport Area */}
@@ -213,7 +228,7 @@ export function StampPassport({
                   />
                   <div>
                     <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-forest">
-                      Free Digital Stamp Card
+                      5-Stamp Digital Card
                     </span>
                     <h3 className="font-serif text-3xl text-ink">
                       Join the Globe Regulars Club
@@ -221,15 +236,15 @@ export function StampPassport({
                   </div>
                 </div>
                 <p className="mt-4 text-sm leading-relaxed text-ink/75">
-                  Enter your name and mobile number to activate your digital{' '}
-                  <strong>Est. 1969 Stamp Passport</strong>. Whenever you visit, request a stamp
-                  and get instant owner confirmation at the counter.
+                  Enter your name and mobile number to activate your{' '}
+                  <strong>5-Stamp Heritage Passport</strong>. Complete 5 stamps to claim your
+                  complimentary Kulhad Tea or special café offer at the counter.
                 </p>
 
                 <ul className="mt-5 space-y-2.5 text-sm text-ink/85">
                   <li className="flex items-center gap-2.5">
                     <Stamp className="h-4 w-4 text-gold" />
-                    <span>1 visit stamp marked after owner confirmation at counter</span>
+                    <span>1 stamp marked after owner confirmation at counter</span>
                   </li>
                   <li className="flex items-center gap-2.5">
                     <Sparkles className="h-4 w-4 text-gold" />
@@ -241,7 +256,7 @@ export function StampPassport({
                   </li>
                   <li className="flex items-center gap-2.5">
                     <Gift className="h-4 w-4 text-gold" />
-                    <span>First free treat (Kulhad Chai or Bun Makkhan) at just 3 stamps</span>
+                    <span>On 5th stamp: Free Kulhad Tea or Special Café Offer!</span>
                   </li>
                 </ul>
               </div>
@@ -298,7 +313,7 @@ export function StampPassport({
                   className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-forest px-6 py-3 text-sm font-semibold text-cream shadow-md transition hover:bg-forest-mid active:scale-97"
                 >
                   <Award className="h-4 w-4 text-gold-light" />
-                  <span>Open My Heritage Stamp Card</span>
+                  <span>Open My 5-Stamp Pass</span>
                 </button>
               </form>
             </div>
@@ -324,11 +339,9 @@ export function StampPassport({
                           className="h-14 w-14 rounded-full border-2 border-gold object-cover shadow-sm"
                         />
                         <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-forest">
-                              Card #{activePass.cardNumber} · {activePass.memberId}
-                            </span>
-                          </div>
+                          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-forest">
+                            Card #{activePass.cardNumber} · {activePass.memberId}
+                          </span>
                           <h3 className="font-serif text-3xl text-ink">
                             {activePass.name}
                           </h3>
@@ -339,14 +352,36 @@ export function StampPassport({
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <div className="rounded-xl border border-forest/15 bg-white p-2 shadow-sm">
-                          <QRCodeSVG
-                            value={passQrValue}
-                            size={64}
-                            bgColor="#FFFFFF"
-                            fgColor="#173329"
-                            level="M"
-                          />
+                        <div className="flex flex-col items-center gap-1">
+                          <div
+                            title="Scan at counter to open & verify customer data"
+                            className="rounded-xl border border-forest/15 bg-white p-2 shadow-sm"
+                          >
+                            <QRCodeSVG
+                              value={passVerifyUrl}
+                              size={70}
+                              bgColor="#FFFFFF"
+                              fgColor="#173329"
+                              level="M"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleCopyVerifyLink}
+                            className="inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-forest hover:underline"
+                          >
+                            {copiedQrLink ? (
+                              <>
+                                <Check className="h-2.5 w-2.5" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-2.5 w-2.5" />
+                                <span>Counter QR</span>
+                              </>
+                            )}
+                          </button>
                         </div>
                         <button
                           type="button"
@@ -363,8 +398,7 @@ export function StampPassport({
                     {/* Progress bar */}
                     <div className="mt-5 flex items-center justify-between text-xs font-medium text-forest">
                       <span>
-                        Current Card Progress: <strong>{stampCount}</strong> of {STAMP_CARD_SIZE}{' '}
-                        Stamps
+                        Card Progress: <strong>{stampCount}</strong> of {STAMP_CARD_SIZE} Stamps
                       </span>
                       <span className="font-mono text-[11px]">
                         {Math.round((stampCount / STAMP_CARD_SIZE) * 100)}%
@@ -379,35 +413,33 @@ export function StampPassport({
                       />
                     </div>
 
-                    {/* 8 Circular Ink Stamp Slots */}
-                    <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-4 sm:gap-4">
+                    {/* 5 Circular Ink Stamp Slots */}
+                    <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-5 sm:gap-3.5">
                       {Array.from({ length: STAMP_CARD_SIZE }).map((_, idx) => {
                         const stamp = activePass.stamps[idx];
-                        const milestone = STAMP_MILESTONES.find(
-                          (m) => m.stampsRequired === idx + 1
-                        );
+                        const isFinal = idx + 1 === STAMP_CARD_SIZE;
                         const isNew = stamp && stamp.id === justStampedId;
 
                         return (
                           <div
                             key={idx}
-                            className={`relative flex min-h-[126px] flex-col items-center justify-center rounded-2xl border-2 p-3 text-center transition ${
+                            className={`relative flex min-h-[138px] flex-col items-center justify-center rounded-2xl border-2 p-3 text-center transition ${
                               stamp
-                                ? 'border-forest/40 bg-cream-dark/70'
+                                ? 'border-forest/45 bg-cream-dark/75'
+                                : isFinal
+                                ? 'border-dashed border-gold bg-gold/10'
                                 : 'border-dashed border-forest/20 bg-white/55'
                             }`}
                           >
-                            {milestone && (
+                            {isFinal && (
                               <span
                                 className={`absolute -top-2.5 rounded-full px-2.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider ${
                                   stamp
                                     ? 'bg-gold text-ink'
-                                    : 'border border-forest/20 bg-cream text-forest'
+                                    : 'border border-gold bg-cream text-forest'
                                 }`}
                               >
-                                {milestone.stampsRequired === 8
-                                  ? 'Grand Gift'
-                                  : `Free Treat`}
+                                Free Tea / Offer
                               </span>
                             )}
 
@@ -424,7 +456,7 @@ export function StampPassport({
                                     className="h-full w-full rounded-full object-cover opacity-90"
                                   />
                                 </div>
-                                <span className="mt-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-forest">
+                                <span className="mt-1.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-forest">
                                   {SOURCE_LABELS[stamp.source]}
                                 </span>
                                 <span className="font-mono text-[9px] text-ink/55">
@@ -435,14 +467,18 @@ export function StampPassport({
                                 </span>
                               </div>
                             ) : (
-                              <div className="flex flex-col items-center text-ink/40">
-                                <Coffee className="h-6 w-6 stroke-[1.5]" />
-                                <span className="mt-1.5 font-mono text-xs font-medium">
+                              <div className="flex flex-col items-center text-ink/45">
+                                {isFinal ? (
+                                  <Gift className="h-6 w-6 text-gold" />
+                                ) : (
+                                  <Coffee className="h-6 w-6 stroke-[1.5]" />
+                                )}
+                                <span className="mt-1.5 font-mono text-xs font-medium text-ink/70">
                                   Stamp #{idx + 1}
                                 </span>
-                                {milestone && (
-                                  <span className="mt-0.5 text-[10px] text-forest/75">
-                                    {milestone.title}
+                                {isFinal && (
+                                  <span className="mt-0.5 text-[10px] font-medium text-forest">
+                                    Tea / Offer
                                   </span>
                                 )}
                               </div>
@@ -454,11 +490,11 @@ export function StampPassport({
 
                     {/* Active Reward Vouchers */}
                     {activeRewards.length > 0 && (
-                      <div className="mt-6 rounded-2xl border border-gold bg-gold/15 p-4">
+                      <div className="mt-6 rounded-2xl border-2 border-gold bg-gold/20 p-4">
                         <div className="flex items-center gap-2 text-forest">
                           <Ticket className="h-4 w-4 text-gold" />
                           <h4 className="font-mono text-xs font-semibold uppercase tracking-wider">
-                            Ready to Redeem at Counter ({activeRewards.length})
+                            5-Stamp Tea / Offer Ready to Redeem ({activeRewards.length})
                           </h4>
                         </div>
                         <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
@@ -472,15 +508,15 @@ export function StampPassport({
                                   {rwd.title}
                                 </p>
                                 <p className="font-mono text-[11px] text-forest">
-                                  Code: <strong>{rwd.code}</strong>
+                                  Voucher: <strong>{rwd.code}</strong>
                                 </p>
                               </div>
                               <button
                                 type="button"
-                                onClick={onOpenBarista}
+                                onClick={onNavigateCounter}
                                 className="rounded-full bg-forest px-3 py-1 text-[11px] font-medium text-cream hover:bg-forest-mid"
                               >
-                                Verify
+                                Counter Verify
                               </button>
                             </div>
                           ))}
@@ -511,8 +547,8 @@ export function StampPassport({
                   {!pendingRequest ? (
                     <form onSubmit={handleRequestSubmit} className="mt-3 space-y-3">
                       <p className="text-xs leading-relaxed text-cream/80">
-                        At the café? Send a stamp request and get confirmation from the owner to
-                        mark <strong>+1 stamp</strong> on your card.
+                        At the café? Send a stamp request and get confirmation from the owner on
+                        the Counter Page to mark <strong>+1 stamp</strong>.
                       </p>
 
                       {lastResolvedRequest && (
@@ -530,7 +566,7 @@ export function StampPassport({
                           )}
                           <span>
                             {lastResolvedRequest.status === 'approved'
-                              ? `Request #${lastResolvedRequest.requestCode} confirmed by owner — 1 stamp marked!`
+                              ? `Request #${lastResolvedRequest.requestCode} confirmed by counter — 1 stamp marked!`
                               : `Request #${lastResolvedRequest.requestCode} was declined at counter.`}
                           </span>
                         </div>
@@ -565,7 +601,7 @@ export function StampPassport({
                     <div className="mt-3 space-y-3.5">
                       <div className="rounded-2xl border border-gold/40 bg-forest-deep p-3.5 text-center">
                         <p className="font-mono text-[10px] uppercase tracking-widest text-gold-light">
-                          Show Request ID to Owner
+                          Show Request ID or QR to Counter
                         </p>
                         <p className="mt-1 font-mono text-3xl font-bold tracking-[0.2em] text-cream">
                           #{pendingRequest.requestCode}
@@ -575,13 +611,12 @@ export function StampPassport({
                         </p>
                       </div>
 
-                      {/* Two-phone confirmation code entry */}
                       <form onSubmit={handleApprovalSubmit} className="space-y-2">
                         <label
                           htmlFor="owner-approval-code"
                           className="block font-mono text-[10px] uppercase tracking-wider text-cream/70"
                         >
-                          Enter Owner Confirmation Code
+                          Enter Counter Confirmation Code
                         </label>
                         <div className="flex gap-2">
                           <input
@@ -612,15 +647,14 @@ export function StampPassport({
                         )}
                       </form>
 
-                      {/* Same-device / Counter Desk quick approve + cancel */}
                       <div className="flex items-center gap-2 pt-1">
                         <button
                           type="button"
-                          onClick={onOpenBarista}
+                          onClick={onNavigateCounter}
                           className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-gold/45 bg-gold/15 px-3 py-2 text-[11px] font-semibold text-gold-light transition hover:bg-gold/25"
                         >
                           <ShieldCheck className="h-3.5 w-3.5" />
-                          <span>Owner Confirm Here</span>
+                          <span>Open Counter Page</span>
                         </button>
                         <button
                           type="button"

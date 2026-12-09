@@ -15,7 +15,7 @@ export const CAFE_BRAND = {
   interiorImgSrc: '/images/cafe-interior.jpeg',
 } as const;
 
-export const STAMP_CARD_SIZE = 8;
+export const STAMP_CARD_SIZE = 5;
 
 export interface StampMilestone {
   stampsRequired: number;
@@ -26,22 +26,10 @@ export interface StampMilestone {
 
 export const STAMP_MILESTONES: StampMilestone[] = [
   {
-    stampsRequired: 3,
-    title: 'Chai & Bun Break',
-    reward: 'Free Kulhad Tea or Classic Bun Makkhan',
-    badge: 'Tier 1',
-  },
-  {
-    stampsRequired: 6,
-    title: 'Baker’s Warm Treat',
-    reward: 'Free Signature Pattie or Slice Cake',
-    badge: 'Tier 2',
-  },
-  {
-    stampsRequired: 8,
-    title: 'Globe Heritage Feast',
-    reward: 'Free Cold Coffee + Pastry (or ₹150 Café Credit)',
-    badge: 'Grand Reward',
+    stampsRequired: 5,
+    title: 'Free Kulhad Tea or Special Café Offer',
+    reward: 'Complimentary Kulhad Tea, Classic Bun Makkhan, or ₹50 Off Any Bakery Treat',
+    badge: '5-Stamp Offer',
   },
 ];
 

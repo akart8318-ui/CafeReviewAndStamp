@@ -17,11 +17,24 @@ const ACTIVE_PHONE_KEY = 'globe_cafe_active_phone_v1';
 const REVIEWS_KEY = 'globe_cafe_reviews_v1';
 const STAFF_KEY = 'globe_cafe_staff_v1';
 const REQUESTS_KEY = 'globe_cafe_stamp_requests_v1';
+export const SYNC_CHANNEL_NAME = 'globe_cafe_sync_v1';
 
 const DEFAULT_STAFF: StaffConfig = {
   pin: '1969',
   dailyCode: 'BKT69',
 };
+
+function notifySync(): void {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      ch.postMessage({ type: 'sync', ts: Date.now() });
+      ch.close();
+    }
+  } catch {
+    // Ignore if BroadcastChannel is unavailable
+  }
+}
 
 function safeRead<T>(key: string, fallback: T): T {
   try {
@@ -36,6 +49,7 @@ function safeRead<T>(key: string, fallback: T): T {
 function safeWrite<T>(key: string, value: T): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    notifySync();
   } catch {
     // Ignore quota / private browsing errors gracefully
   }
@@ -71,6 +85,153 @@ export function computeApprovalCode(requestCode: string, staffPin: string): stri
   }
   const digits = String(Math.abs(hash) % 10000).padStart(4, '0');
   return `G-${digits}`;
+}
+
+export interface GuestTransferPayload {
+  name: string;
+  phone: string;
+  memberId: string;
+  cardNumber: number;
+  stamps: number;
+  lifetime: number;
+  reqCode?: string;
+  reqNote?: string;
+  activeOfferCode?: string;
+}
+
+export function buildCounterVerifyUrl(
+  pass: CustomerPass,
+  pendingRequest: StampRequest | null,
+  origin: string
+): string {
+  const activeOffer = pass.redemptions.find((r) => !r.redeemedAt);
+  const payload: GuestTransferPayload = {
+    name: pass.name,
+    phone: pass.phone,
+    memberId: pass.memberId,
+    cardNumber: pass.cardNumber,
+    stamps: pass.stamps.length,
+    lifetime: pass.totalLifetimeStamps,
+    reqCode: pendingRequest?.requestCode,
+    reqNote: pendingRequest?.note,
+    activeOfferCode: activeOffer?.code,
+  };
+  const json = JSON.stringify(payload);
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  const encoded = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `${origin}/counter?guest=${encoded}`;
+}
+
+export function decodeGuestTransferParam(param: string): GuestTransferPayload | null {
+  try {
+    const b64 = param.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const bin = atob(b64 + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const json = new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(json) as GuestTransferPayload;
+    if (!parsed.phone || !parsed.name) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function importGuestToCounter(payload: GuestTransferPayload): CustomerPass {
+  const phone = normalizePhone(payload.phone);
+  const passes = loadAllPasses();
+  const existing = passes[phone];
+  const now = new Date().toISOString();
+
+  if (existing) {
+    // Sync request if missing on counter device
+    if (payload.reqCode) {
+      const requests = loadStampRequests();
+      const hasReq = requests.some(
+        (r) => r.phone === phone && r.requestCode === payload.reqCode
+      );
+      if (!hasReq) {
+        saveStampRequests([
+          {
+            id: `req-${Date.now()}`,
+            requestCode: payload.reqCode,
+            phone,
+            memberName: payload.name,
+            memberId: payload.memberId,
+            note: payload.reqNote || 'Counter Visit',
+            status: 'pending',
+            createdAt: now,
+            resolvedAt: null,
+          },
+          ...requests,
+        ]);
+      }
+    }
+    return existing;
+  }
+
+  const stampsCount = Math.min(STAMP_CARD_SIZE, Math.max(0, payload.stamps));
+  const syntheticStamps = Array.from({ length: stampsCount }).map((_, idx) => ({
+    id: `imp-${Date.now()}-${idx}`,
+    slotIndex: idx,
+    source: 'owner-confirmed' as StampSource,
+    note: 'Synced from Guest Pass QR',
+    stampedAt: now,
+  }));
+
+  const redemptions: RewardRedemption[] = payload.activeOfferCode
+    ? [
+        {
+          id: `rwd-imp-${Date.now()}`,
+          milestone: STAMP_CARD_SIZE,
+          title: STAMP_MILESTONES[0].reward,
+          code: payload.activeOfferCode,
+          redeemedAt: null,
+          unlockedAt: now,
+        },
+      ]
+    : [];
+
+  const created: CustomerPass = {
+    phone,
+    name: payload.name,
+    memberId: payload.memberId || generateMemberId(phone),
+    cardNumber: payload.cardNumber || 1,
+    stamps: syntheticStamps,
+    totalLifetimeStamps: Math.max(stampsCount, payload.lifetime || 0),
+    claimedGoogleBonus: false,
+    claimedInstagramBonus: false,
+    usedRequestCodes: [],
+    redemptions,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  passes[phone] = created;
+  saveAllPasses(passes);
+
+  if (payload.reqCode) {
+    const requests = loadStampRequests();
+    saveStampRequests([
+      {
+        id: `req-${Date.now()}`,
+        requestCode: payload.reqCode,
+        phone,
+        memberName: payload.name,
+        memberId: created.memberId,
+        note: payload.reqNote || 'Counter Visit',
+        status: 'pending',
+        createdAt: now,
+        resolvedAt: null,
+      },
+      ...requests,
+    ]);
+  }
+
+  return created;
 }
 
 export function loadAllPasses(): Record<string, CustomerPass> {
@@ -151,7 +312,7 @@ export function addStampToPass(
   let nextStamps = [...current.stamps];
   const nextRedemptions = [...current.redemptions];
 
-  // If current card is already full (8/8), start a fresh card cycle while keeping lifetime count & unredeemed rewards
+  // If current 5-stamp card is already complete, roll over into a fresh card while preserving rewards & lifetime total
   if (nextStamps.length >= STAMP_CARD_SIZE) {
     nextCardNumber += 1;
     nextStamps = [];
@@ -174,7 +335,7 @@ export function addStampToPass(
       const reward: RewardRedemption = {
         id: `rwd-${Date.now()}-${milestone.stampsRequired}`,
         milestone: milestone.stampsRequired,
-        title: milestone.reward,
+        title: `${milestone.title} — ${milestone.reward}`,
         code: generateRewardCode(milestone.stampsRequired),
         redeemedAt: null,
         unlockedAt: now,
@@ -219,7 +380,6 @@ export function saveStampRequests(requests: StampRequest[]): void {
 
 export function createStampRequest(pass: CustomerPass, note: string): StampRequest {
   const existing = loadStampRequests();
-  // Keep only one active pending request per customer at a time
   const filtered = existing.filter(
     (req) => !(req.phone === pass.phone && req.status === 'pending')
   );
