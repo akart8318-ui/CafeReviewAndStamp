@@ -1,4 +1,5 @@
 export type StampSource =
+  | 'owner-confirmed'
   | 'counter'
   | 'daily-code'
   | 'google-review'
@@ -21,6 +22,18 @@ export interface RewardRedemption {
   unlockedAt: string;
 }
 
+export interface StampRequest {
+  id: string;
+  requestCode: string;
+  phone: string;
+  memberName: string;
+  memberId: string;
+  note: string;
+  status: 'pending' | 'approved' | 'declined';
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
 export interface CustomerPass {
   phone: string;
   name: string;
@@ -30,6 +43,7 @@ export interface CustomerPass {
   totalLifetimeStamps: number;
   claimedGoogleBonus: boolean;
   claimedInstagramBonus: boolean;
+  usedRequestCodes?: string[];
   redemptions: RewardRedemption[];
   createdAt: string;
   updatedAt: string;

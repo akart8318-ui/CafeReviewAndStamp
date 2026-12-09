@@ -1,23 +1,34 @@
 import { useEffect, useState } from 'react';
 import { Award, ExternalLink, Star, X } from 'lucide-react';
-import { InstagramIcon } from './components/InstagramIcon';
 import { BaristaModal } from './components/BaristaModal';
 import { CafeShowcase } from './components/CafeShowcase';
 import { HeroSection } from './components/HeroSection';
+import { InstagramIcon } from './components/InstagramIcon';
 import { Navbar } from './components/Navbar';
 import { ReviewHub } from './components/ReviewHub';
 import { StampPassport } from './components/StampPassport';
 import Noise from './components/reactbits/Noise/Noise';
 import { CAFE_BRAND } from './data/cafeData';
-import type { CustomerPass, GuestReview, StaffConfig, StampSource } from './types';
+import type {
+  CustomerPass,
+  GuestReview,
+  StaffConfig,
+  StampRequest,
+  StampSource,
+} from './types';
 import {
   addStampToPass,
+  cancelPendingStampRequest,
+  computeApprovalCode,
   createOrLoadPass,
+  createStampRequest,
   getActivePhone,
   loadAllPasses,
   loadReviews,
   loadStaffConfig,
+  loadStampRequests,
   markRewardRedeemed,
+  resolveStampRequest,
   saveReview,
   saveStaffConfig,
   setActivePhone,
@@ -30,6 +41,9 @@ export default function App() {
   const [activePhone, setActivePhoneState] = useState<string>(() =>
     getActivePhone()
   );
+  const [stampRequests, setStampRequests] = useState<StampRequest[]>(() =>
+    loadStampRequests()
+  );
   const [reviews, setReviews] = useState<GuestReview[]>(() => loadReviews());
   const [staffConfig, setStaffConfig] = useState<StaffConfig>(() =>
     loadStaffConfig()
@@ -39,6 +53,17 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   const activePass = activePhone ? allPasses[activePhone] ?? null : null;
+  const pendingRequests = stampRequests.filter((r) => r.status === 'pending');
+  const activePendingRequest = activePass
+    ? stampRequests.find(
+        (r) => r.phone === activePass.phone && r.status === 'pending'
+      ) ?? null
+    : null;
+  const lastResolvedRequest = activePass
+    ? stampRequests.find(
+        (r) => r.phone === activePass.phone && r.status !== 'pending'
+      ) ?? null
+    : null;
 
   useEffect(() => {
     if (!toast) return;
@@ -54,8 +79,18 @@ export default function App() {
     }
   };
 
-  const triggerStamp = (phone: string, source: StampSource, note: string) => {
-    const { pass, newlyUnlocked } = addStampToPass(phone, source, note);
+  const triggerStamp = (
+    phone: string,
+    source: StampSource,
+    note: string,
+    usedRequestCode?: string
+  ) => {
+    const { pass, newlyUnlocked } = addStampToPass(
+      phone,
+      source,
+      note,
+      usedRequestCode
+    );
     if (!pass) return;
 
     const latestStamp = pass.stamps[pass.stamps.length - 1];
@@ -72,7 +107,7 @@ export default function App() {
       );
     } else {
       setToast(
-        `Stamp #${pass.stamps.length} added to ${pass.name.split(' ')[0]}’s Globe Pass!`
+        `Stamp #${pass.stamps.length} marked on ${pass.name.split(' ')[0]}’s Globe Pass!`
       );
     }
   };
@@ -86,6 +121,83 @@ export default function App() {
   const handleSwitchUser = () => {
     setActivePhone('');
     setActivePhoneState('');
+  };
+
+  const handleRequestOwnerStamp = (note: string) => {
+    if (!activePass) return;
+    const req = createStampRequest(activePass, note);
+    setStampRequests(loadStampRequests());
+    setToast(
+      `Stamp request #${req.requestCode} sent! Show Request ID #${req.requestCode} to the owner at the counter.`
+    );
+  };
+
+  const handleCancelStampRequest = () => {
+    if (!activePass) return;
+    const next = cancelPendingStampRequest(activePass.phone);
+    setStampRequests(next);
+  };
+
+  const handleResolveStampRequest = (
+    requestId: string,
+    decision: 'approved' | 'declined'
+  ) => {
+    const { requests, resolved } = resolveStampRequest(requestId, decision);
+    setStampRequests(requests);
+    if (!resolved) return;
+
+    if (decision === 'approved') {
+      triggerStamp(
+        resolved.phone,
+        'owner-confirmed',
+        `Owner Confirmed · ${resolved.note}`,
+        resolved.requestCode
+      );
+    } else {
+      setToast(`Stamp request #${resolved.requestCode} declined.`);
+    }
+  };
+
+  const handleConfirmWithOwnerCode = (
+    requestCode: string,
+    approvalCode: string
+  ): { ok: boolean; message: string } => {
+    if (!activePass) {
+      return { ok: false, message: 'Open your Stamp Pass first.' };
+    }
+    if (activePass.usedRequestCodes?.includes(requestCode)) {
+      return {
+        ok: false,
+        message: 'This request code was already used for a stamp.',
+      };
+    }
+
+    const expected = computeApprovalCode(requestCode, staffConfig.pin);
+    if (approvalCode.trim().toUpperCase() !== expected) {
+      return {
+        ok: false,
+        message:
+          'Owner confirmation code did not match. Ask the owner to check Request #' +
+          requestCode +
+          '.',
+      };
+    }
+
+    if (activePendingRequest && activePendingRequest.requestCode === requestCode) {
+      const { requests } = resolveStampRequest(activePendingRequest.id, 'approved');
+      setStampRequests(requests);
+    }
+
+    triggerStamp(
+      activePass.phone,
+      'owner-confirmed',
+      `Owner Confirmed #${requestCode}`,
+      requestCode
+    );
+    return {
+      ok: true,
+      message: 'Confirmed by owner! 1 stamp has been marked on your card.',
+    };
   };
 
   const handleRedeemDailyCode = (
@@ -140,7 +252,7 @@ export default function App() {
   };
 
   const handleStaffStamp = (phone: string, note: string) => {
-    triggerStamp(phone, 'counter', note);
+    triggerStamp(phone, 'owner-confirmed', note);
   };
 
   const handleRedeemReward = (phone: string, rewardId: string) => {
@@ -162,6 +274,7 @@ export default function App() {
 
       <Navbar
         activeStamps={activePass?.stamps.length ?? 0}
+        pendingRequestsCount={pendingRequests.length}
         onOpenBarista={() => setBaristaOpen(true)}
       />
 
@@ -182,10 +295,15 @@ export default function App() {
 
         <StampPassport
           activePass={activePass}
+          pendingRequest={activePendingRequest}
+          lastResolvedRequest={lastResolvedRequest}
           dailyCodeHint={staffConfig.dailyCode}
           justStampedId={justStampedId}
           onCreateOrLoadPass={handleCreateOrLoadPass}
           onSwitchUser={handleSwitchUser}
+          onRequestOwnerStamp={handleRequestOwnerStamp}
+          onCancelStampRequest={handleCancelStampRequest}
+          onConfirmWithOwnerCode={handleConfirmWithOwnerCode}
           onRedeemDailyCode={handleRedeemDailyCode}
           onClaimGoogleBonus={handleClaimGoogleBonus}
           onClaimInstagramBonus={handleClaimInstagramBonus}
@@ -260,9 +378,11 @@ export default function App() {
         onClose={() => setBaristaOpen(false)}
         allPasses={allPasses}
         activePass={activePass}
+        stampRequests={stampRequests}
         reviews={reviews}
         staffConfig={staffConfig}
         onUpdateStaffConfig={handleUpdateStaffConfig}
+        onResolveStampRequest={handleResolveStampRequest}
         onStaffStamp={handleStaffStamp}
         onRedeemReward={handleRedeemReward}
       />

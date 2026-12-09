@@ -8,6 +8,7 @@ import type {
   GuestReview,
   RewardRedemption,
   StaffConfig,
+  StampRequest,
   StampSource,
 } from '../types';
 
@@ -15,6 +16,7 @@ const PASSES_KEY = 'globe_cafe_passes_v1';
 const ACTIVE_PHONE_KEY = 'globe_cafe_active_phone_v1';
 const REVIEWS_KEY = 'globe_cafe_reviews_v1';
 const STAFF_KEY = 'globe_cafe_staff_v1';
+const REQUESTS_KEY = 'globe_cafe_stamp_requests_v1';
 
 const DEFAULT_STAFF: StaffConfig = {
   pin: '1969',
@@ -52,6 +54,23 @@ export function generateMemberId(phone: string): string {
 export function generateRewardCode(milestone: number): string {
   const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
   return `GLB${milestone}-${rand}`;
+}
+
+/**
+ * Computes a deterministic 4-digit owner approval code (format: G-XXXX)
+ * from a customer's 4-digit Request ID and the owner's secret PIN, allowing
+ * two-device verification without a backend server.
+ */
+export function computeApprovalCode(requestCode: string, staffPin: string): string {
+  const cleanReq = requestCode.replace(/\D/g, '').padStart(4, '0');
+  const seed = `${cleanReq}:${staffPin.trim()}:GLOBE1969`;
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const digits = String(Math.abs(hash) % 10000).padStart(4, '0');
+  return `G-${digits}`;
 }
 
 export function loadAllPasses(): Record<string, CustomerPass> {
@@ -97,6 +116,7 @@ export function createOrLoadPass(name: string, rawPhone: string): CustomerPass {
     totalLifetimeStamps: 0,
     claimedGoogleBonus: false,
     claimedInstagramBonus: false,
+    usedRequestCodes: [],
     redemptions: [],
     createdAt: now,
     updatedAt: now,
@@ -111,7 +131,8 @@ export function createOrLoadPass(name: string, rawPhone: string): CustomerPass {
 export function addStampToPass(
   phone: string,
   source: StampSource,
-  note: string
+  note: string,
+  usedRequestCode?: string
 ): { pass: CustomerPass | null; newlyUnlocked: RewardRedemption[] } {
   const key = normalizePhone(phone);
   const passes = loadAllPasses();
@@ -128,7 +149,7 @@ export function addStampToPass(
   const now = new Date().toISOString();
   let nextCardNumber = current.cardNumber;
   let nextStamps = [...current.stamps];
-  let nextRedemptions = [...current.redemptions];
+  const nextRedemptions = [...current.redemptions];
 
   // If current card is already full (8/8), start a fresh card cycle while keeping lifetime count & unredeemed rewards
   if (nextStamps.length >= STAMP_CARD_SIZE) {
@@ -163,6 +184,12 @@ export function addStampToPass(
     }
   }
 
+  const existingUsed = current.usedRequestCodes ?? [];
+  const nextUsedCodes =
+    usedRequestCode && !existingUsed.includes(usedRequestCode)
+      ? [...existingUsed, usedRequestCode]
+      : existingUsed;
+
   const updated: CustomerPass = {
     ...current,
     cardNumber: nextCardNumber,
@@ -172,6 +199,7 @@ export function addStampToPass(
       current.claimedGoogleBonus || source === 'google-review',
     claimedInstagramBonus:
       current.claimedInstagramBonus || source === 'instagram',
+    usedRequestCodes: nextUsedCodes,
     redemptions: nextRedemptions,
     updatedAt: now,
   };
@@ -179,6 +207,65 @@ export function addStampToPass(
   passes[key] = updated;
   saveAllPasses(passes);
   return { pass: updated, newlyUnlocked };
+}
+
+export function loadStampRequests(): StampRequest[] {
+  return safeRead<StampRequest[]>(REQUESTS_KEY, []);
+}
+
+export function saveStampRequests(requests: StampRequest[]): void {
+  safeWrite(REQUESTS_KEY, requests);
+}
+
+export function createStampRequest(pass: CustomerPass, note: string): StampRequest {
+  const existing = loadStampRequests();
+  // Keep only one active pending request per customer at a time
+  const filtered = existing.filter(
+    (req) => !(req.phone === pass.phone && req.status === 'pending')
+  );
+  const requestCode = String(Math.floor(1000 + Math.random() * 9000));
+  const created: StampRequest = {
+    id: `req-${Date.now()}`,
+    requestCode,
+    phone: pass.phone,
+    memberName: pass.name,
+    memberId: pass.memberId,
+    note: note.trim() || 'Café Visit',
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+    resolvedAt: null,
+  };
+  saveStampRequests([created, ...filtered]);
+  return created;
+}
+
+export function cancelPendingStampRequest(phone: string): StampRequest[] {
+  const key = normalizePhone(phone);
+  const next = loadStampRequests().filter(
+    (req) => !(req.phone === key && req.status === 'pending')
+  );
+  saveStampRequests(next);
+  return next;
+}
+
+export function resolveStampRequest(
+  requestId: string,
+  decision: 'approved' | 'declined'
+): { requests: StampRequest[]; resolved: StampRequest | null } {
+  const current = loadStampRequests();
+  let resolved: StampRequest | null = null;
+  const now = new Date().toISOString();
+
+  const next = current.map((req) => {
+    if (req.id === requestId && req.status === 'pending') {
+      resolved = { ...req, status: decision, resolvedAt: now };
+      return resolved;
+    }
+    return req;
+  });
+
+  saveStampRequests(next);
+  return { requests: next, resolved };
 }
 
 export function markRewardRedeemed(

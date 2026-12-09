@@ -3,14 +3,17 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   Award,
   CheckCircle2,
+  Clock,
   Coffee,
   Gift,
   KeyRound,
   LogOut,
   ShieldCheck,
   Sparkles,
+  Stamp,
   Star,
   Ticket,
+  XCircle,
 } from 'lucide-react';
 import { InstagramIcon } from './InstagramIcon';
 import {
@@ -18,15 +21,23 @@ import {
   STAMP_CARD_SIZE,
   STAMP_MILESTONES,
 } from '../data/cafeData';
-import type { CustomerPass, StampEntry } from '../types';
+import type { CustomerPass, StampEntry, StampRequest } from '../types';
 import ClickSpark from './reactbits/ClickSpark/ClickSpark';
 
 interface StampPassportProps {
   activePass: CustomerPass | null;
+  pendingRequest: StampRequest | null;
+  lastResolvedRequest: StampRequest | null;
   dailyCodeHint: string;
   justStampedId: string | null;
   onCreateOrLoadPass: (name: string, phone: string) => void;
   onSwitchUser: () => void;
+  onRequestOwnerStamp: (note: string) => void;
+  onCancelStampRequest: () => void;
+  onConfirmWithOwnerCode: (
+    requestCode: string,
+    approvalCode: string
+  ) => { ok: boolean; message: string };
   onRedeemDailyCode: (code: string) => { ok: boolean; message: string };
   onClaimGoogleBonus: () => void;
   onClaimInstagramBonus: () => void;
@@ -34,6 +45,7 @@ interface StampPassportProps {
 }
 
 const SOURCE_LABELS: Record<StampEntry['source'], string> = {
+  'owner-confirmed': 'Owner Confirmed',
   counter: 'Counter Visit',
   'daily-code': 'Visit Code',
   'google-review': 'Google Review',
@@ -42,9 +54,14 @@ const SOURCE_LABELS: Record<StampEntry['source'], string> = {
 
 export function StampPassport({
   activePass,
+  pendingRequest,
+  lastResolvedRequest,
   justStampedId,
   onCreateOrLoadPass,
   onSwitchUser,
+  onRequestOwnerStamp,
+  onCancelStampRequest,
+  onConfirmWithOwnerCode,
   onRedeemDailyCode,
   onClaimGoogleBonus,
   onClaimInstagramBonus,
@@ -53,6 +70,13 @@ export function StampPassport({
   const [nameInput, setNameInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [orderNote, setOrderNote] = useState('');
+  const [approvalCodeInput, setApprovalCodeInput] = useState('');
+  const [approvalFeedback, setApprovalFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   const [visitCode, setVisitCode] = useState('');
   const [codeFeedback, setCodeFeedback] = useState<{
@@ -77,6 +101,26 @@ export function StampPassport({
     setPhoneInput('');
   };
 
+  const handleRequestSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setApprovalFeedback(null);
+    onRequestOwnerStamp(orderNote);
+    setOrderNote('');
+  };
+
+  const handleApprovalSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!pendingRequest || !approvalCodeInput.trim()) return;
+    const res = onConfirmWithOwnerCode(
+      pendingRequest.requestCode,
+      approvalCodeInput
+    );
+    setApprovalFeedback(res);
+    if (res.ok) {
+      setApprovalCodeInput('');
+    }
+  };
+
   const handleCodeSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!visitCode.trim()) return;
@@ -96,6 +140,7 @@ export function StampPassport({
         name: activePass.name,
         phone: activePass.phone,
         stamps: `${stampCount}/${STAMP_CARD_SIZE}`,
+        pendingReq: pendingRequest?.requestCode ?? null,
       })
     : '';
 
@@ -115,8 +160,8 @@ export function StampPassport({
             </h2>
           </div>
           <p className="max-w-md text-sm text-cream/75">
-            Collect 8 stamps across your visits, reviews, and café treats. Unlock rewards at
-            stamps 3, 6, and 8 — then roll over into your next card.
+            Visit the café, request your stamp, and once the owner confirms your order at the
+            counter, 1 stamp is marked onto your passport.
           </p>
         </div>
 
@@ -177,11 +222,15 @@ export function StampPassport({
                 </div>
                 <p className="mt-4 text-sm leading-relaxed text-ink/75">
                   Enter your name and mobile number to activate your digital{' '}
-                  <strong>Est. 1969 Stamp Passport</strong>. Returning guests automatically load
-                  their saved stamps on this device.
+                  <strong>Est. 1969 Stamp Passport</strong>. Whenever you visit, request a stamp
+                  and get instant owner confirmation at the counter.
                 </p>
 
                 <ul className="mt-5 space-y-2.5 text-sm text-ink/85">
+                  <li className="flex items-center gap-2.5">
+                    <Stamp className="h-4 w-4 text-gold" />
+                    <span>1 visit stamp marked after owner confirmation at counter</span>
+                  </li>
                   <li className="flex items-center gap-2.5">
                     <Sparkles className="h-4 w-4 text-gold" />
                     <span>+1 instant bonus stamp for posting a Google Review</span>
@@ -444,57 +493,153 @@ export function StampPassport({
 
               {/* Right Column: Earn Stamps Actions */}
               <div className="flex flex-col gap-4 lg:col-span-4">
-                {/* 1. Daily Counter Visit Code */}
-                <form
-                  onSubmit={handleCodeSubmit}
-                  className="rounded-3xl border border-cream/15 bg-forest p-6"
-                >
-                  <div className="flex items-center gap-2 text-gold-light">
-                    <KeyRound className="h-4 w-4" />
-                    <h3 className="font-mono text-xs uppercase tracking-[0.16em]">
-                      1 · Enter Counter Visit Code
-                    </h3>
+                {/* 1. Primary Flow: Customer Request -> Owner Confirmation -> 1 Stamp */}
+                <div className="rounded-3xl border-2 border-gold/55 bg-forest p-6 shadow-lg">
+                  <div className="flex items-center justify-between gap-2 text-gold-light">
+                    <span className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em]">
+                      <Stamp className="h-4 w-4" />
+                      1 · Visit Stamp Request
+                    </span>
+                    {pendingRequest && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-gold/20 px-2.5 py-0.5 font-mono text-[10px] text-gold-light">
+                        <Clock className="h-3 w-3" />
+                        Pending
+                      </span>
+                    )}
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-cream/75">
-                    Ordered chai, coffee, or patties? Ask at the billing counter for today’s code
-                    to stamp your pass.
-                  </p>
-                  <div className="mt-4 flex gap-2">
-                    <input
-                      type="text"
-                      value={visitCode}
-                      onChange={(e) => setVisitCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. BKT69"
-                      className="min-w-0 flex-1 rounded-xl border border-cream/20 bg-forest-deep px-3.5 py-2.5 font-mono text-sm uppercase tracking-widest text-cream placeholder:text-cream/35 focus:border-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-gold px-4 py-2.5 text-xs font-semibold text-ink transition hover:bg-gold-light active:scale-97"
-                    >
-                      Stamp
-                    </button>
-                  </div>
-                  {codeFeedback && (
-                    <p
-                      className={`mt-2.5 text-xs font-medium ${
-                        codeFeedback.ok ? 'text-gold-light' : 'text-red-300'
-                      }`}
-                    >
-                      {codeFeedback.message}
-                    </p>
+
+                  {!pendingRequest ? (
+                    <form onSubmit={handleRequestSubmit} className="mt-3 space-y-3">
+                      <p className="text-xs leading-relaxed text-cream/80">
+                        At the café? Send a stamp request and get confirmation from the owner to
+                        mark <strong>+1 stamp</strong> on your card.
+                      </p>
+
+                      {lastResolvedRequest && (
+                        <div
+                          className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+                            lastResolvedRequest.status === 'approved'
+                              ? 'border-gold/40 bg-gold/15 text-gold-light'
+                              : 'border-red-400/35 bg-red-950/40 text-red-200'
+                          }`}
+                        >
+                          {lastResolvedRequest.status === 'approved' ? (
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          ) : (
+                            <XCircle className="h-4 w-4 shrink-0" />
+                          )}
+                          <span>
+                            {lastResolvedRequest.status === 'approved'
+                              ? `Request #${lastResolvedRequest.requestCode} confirmed by owner — 1 stamp marked!`
+                              : `Request #${lastResolvedRequest.requestCode} was declined at counter.`}
+                          </span>
+                        </div>
+                      )}
+
+                      <div>
+                        <label
+                          htmlFor="visit-order-note"
+                          className="block font-mono text-[10px] uppercase tracking-wider text-cream/65"
+                        >
+                          Order / Table Note (Optional)
+                        </label>
+                        <input
+                          id="visit-order-note"
+                          type="text"
+                          value={orderNote}
+                          onChange={(e) => setOrderNote(e.target.value)}
+                          placeholder="e.g. Kulhad Chai & Paneer Pattie"
+                          className="mt-1 w-full rounded-xl border border-cream/20 bg-forest-deep px-3.5 py-2 text-xs text-cream placeholder:text-cream/35 focus:border-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="flex w-full items-center justify-center gap-2 rounded-full bg-gold px-4 py-2.5 text-xs font-semibold text-ink shadow-md transition hover:bg-gold-light active:scale-97"
+                      >
+                        <Stamp className="h-4 w-4" />
+                        <span>Request 1 Stamp from Owner</span>
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="mt-3 space-y-3.5">
+                      <div className="rounded-2xl border border-gold/40 bg-forest-deep p-3.5 text-center">
+                        <p className="font-mono text-[10px] uppercase tracking-widest text-gold-light">
+                          Show Request ID to Owner
+                        </p>
+                        <p className="mt-1 font-mono text-3xl font-bold tracking-[0.2em] text-cream">
+                          #{pendingRequest.requestCode}
+                        </p>
+                        <p className="mt-1 text-[11px] text-cream/65">
+                          Order: {pendingRequest.note}
+                        </p>
+                      </div>
+
+                      {/* Two-phone confirmation code entry */}
+                      <form onSubmit={handleApprovalSubmit} className="space-y-2">
+                        <label
+                          htmlFor="owner-approval-code"
+                          className="block font-mono text-[10px] uppercase tracking-wider text-cream/70"
+                        >
+                          Enter Owner Confirmation Code
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            id="owner-approval-code"
+                            type="text"
+                            value={approvalCodeInput}
+                            onChange={(e) =>
+                              setApprovalCodeInput(e.target.value.toUpperCase())
+                            }
+                            placeholder="G-XXXX"
+                            className="min-w-0 flex-1 rounded-xl border border-cream/20 bg-forest-deep px-3 py-2 font-mono text-xs uppercase tracking-widest text-cream placeholder:text-cream/35 focus:border-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+                          />
+                          <button
+                            type="submit"
+                            className="rounded-xl bg-cream px-3.5 py-2 text-xs font-semibold text-ink transition hover:bg-gold-light"
+                          >
+                            Confirm
+                          </button>
+                        </div>
+                        {approvalFeedback && (
+                          <p
+                            className={`text-[11px] font-medium ${
+                              approvalFeedback.ok ? 'text-gold-light' : 'text-red-300'
+                            }`}
+                          >
+                            {approvalFeedback.message}
+                          </p>
+                        )}
+                      </form>
+
+                      {/* Same-device / Counter Desk quick approve + cancel */}
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={onOpenBarista}
+                          className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-gold/45 bg-gold/15 px-3 py-2 text-[11px] font-semibold text-gold-light transition hover:bg-gold/25"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          <span>Owner Confirm Here</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onCancelStampRequest}
+                          className="rounded-full border border-cream/20 px-3 py-2 text-[11px] text-cream/70 transition hover:bg-cream/10 hover:text-cream"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
                   )}
-                </form>
+                </div>
 
                 {/* 2. Social & Review Bonus Stamps */}
-                <div className="rounded-3xl border border-cream/15 bg-forest p-6">
+                <div className="rounded-3xl border border-cream/15 bg-forest p-5">
                   <p className="font-mono text-xs uppercase tracking-[0.16em] text-gold-light">
                     2 · Instant Bonus Stamps
                   </p>
-                  <p className="mt-2 text-xs text-cream/75">
-                    Connect with Globe Bakers &amp; Café once per card for 2 quick bonus stamps:
-                  </p>
-
-                  <div className="mt-4 space-y-2.5">
+                  <div className="mt-3 space-y-2.5">
                     <button
                       type="button"
                       disabled={activePass.claimedGoogleBonus}
@@ -506,7 +651,7 @@ export function StampPassport({
                           'noopener,noreferrer'
                         );
                       }}
-                      className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left text-xs font-medium transition ${
+                      className={`flex w-full items-center justify-between rounded-2xl border px-4 py-2.5 text-left text-xs font-medium transition ${
                         activePass.claimedGoogleBonus
                           ? 'border-gold/30 bg-gold/10 text-cream/65'
                           : 'border-cream/20 bg-forest-deep text-cream hover:border-gold'
@@ -532,7 +677,7 @@ export function StampPassport({
                           'noopener,noreferrer'
                         );
                       }}
-                      className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left text-xs font-medium transition ${
+                      className={`flex w-full items-center justify-between rounded-2xl border px-4 py-2.5 text-left text-xs font-medium transition ${
                         activePass.claimedInstagramBonus
                           ? 'border-gold/30 bg-gold/10 text-cream/65'
                           : 'border-cream/20 bg-forest-deep text-cream hover:border-gold'
@@ -549,26 +694,42 @@ export function StampPassport({
                   </div>
                 </div>
 
-                {/* 3. Barista Counter Stamp Verification */}
-                <div className="rounded-3xl border border-cream/15 bg-forest p-6">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs uppercase tracking-[0.16em] text-gold-light">
-                      3 · Staff Stamp
-                    </span>
-                    <ShieldCheck className="h-4 w-4 text-gold-light" />
+                {/* 3. Daily Counter Visit Code */}
+                <form
+                  onSubmit={handleCodeSubmit}
+                  className="rounded-3xl border border-cream/15 bg-forest p-5"
+                >
+                  <div className="flex items-center gap-2 text-gold-light">
+                    <KeyRound className="h-4 w-4" />
+                    <h3 className="font-mono text-xs uppercase tracking-[0.16em]">
+                      3 · Today’s Counter Code
+                    </h3>
                   </div>
-                  <p className="mt-2 text-xs text-cream/75">
-                    Show your QR pass at the counter so our barista can stamp your visit directly.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onOpenBarista}
-                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-full border border-cream/25 bg-cream/10 px-4 py-2.5 text-xs font-semibold text-cream transition hover:bg-cream hover:text-ink"
-                  >
-                    <ShieldCheck className="h-4 w-4" />
-                    <span>Open Barista Stamp Verify</span>
-                  </button>
-                </div>
+                  <div className="mt-3 flex gap-2">
+                    <input
+                      type="text"
+                      value={visitCode}
+                      onChange={(e) => setVisitCode(e.target.value.toUpperCase())}
+                      placeholder="e.g. BKT69"
+                      className="min-w-0 flex-1 rounded-xl border border-cream/20 bg-forest-deep px-3.5 py-2 font-mono text-xs uppercase tracking-widest text-cream placeholder:text-cream/35 focus:border-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-cream/15 px-4 py-2 text-xs font-semibold text-cream transition hover:bg-gold hover:text-ink"
+                    >
+                      Apply
+                    </button>
+                  </div>
+                  {codeFeedback && (
+                    <p
+                      className={`mt-2 text-xs font-medium ${
+                        codeFeedback.ok ? 'text-gold-light' : 'text-red-300'
+                      }`}
+                    >
+                      {codeFeedback.message}
+                    </p>
+                  )}
+                </form>
               </div>
             </div>
           )}

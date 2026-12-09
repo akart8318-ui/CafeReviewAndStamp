@@ -3,10 +3,15 @@ import { CAFE_BRAND } from '../data/cafeData';
 
 interface NavbarProps {
   activeStamps: number;
+  pendingRequestsCount: number;
   onOpenBarista: () => void;
 }
 
-export function Navbar({ activeStamps, onOpenBarista }: NavbarProps) {
+export function Navbar({
+  activeStamps,
+  pendingRequestsCount,
+  onOpenBarista,
+}: NavbarProps) {
   return (
     <header className="no-print sticky top-0 z-40 border-b border-cream/10 bg-forest-deep/85 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
@@ -78,6 +83,11 @@ export function Navbar({ activeStamps, onOpenBarista }: NavbarProps) {
             <ShieldCheck className="h-3.5 w-3.5 text-forest" />
             <span className="hidden sm:inline">Barista Counter</span>
             <span className="sm:hidden">Staff</span>
+            {pendingRequestsCount > 0 && (
+              <span className="rounded-full bg-gold px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink">
+                {pendingRequestsCount}
+              </span>
+            )}
           </button>
         </div>
       </div>
