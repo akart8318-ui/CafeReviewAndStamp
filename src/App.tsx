@@ -139,7 +139,6 @@ export default function App() {
   };
 
   const activePass = activePhone ? allPasses[activePhone] ?? null : null;
-  const pendingRequests = stampRequests.filter((r) => r.status === 'pending');
   const activePendingRequest = activePass
     ? stampRequests.find(
         (r) => r.phone === activePass.phone && r.status === 'pending'
@@ -373,11 +372,7 @@ export default function App() {
         />
       ) : (
         <>
-          <Navbar
-            activeStamps={activePass?.stamps.length ?? 0}
-            pendingRequestsCount={pendingRequests.length}
-            onNavigateCounter={() => navigate('/counter')}
-          />
+          <Navbar activeStamps={activePass?.stamps.length ?? 0} />
 
           <main>
             <HeroSection
@@ -408,7 +403,6 @@ export default function App() {
               onRedeemDailyCode={handleRedeemDailyCode}
               onClaimGoogleBonus={handleClaimGoogleBonus}
               onClaimInstagramBonus={handleClaimInstagramBonus}
-              onNavigateCounter={() => navigate('/counter')}
             />
 
             <CafeShowcase />
@@ -451,13 +445,6 @@ export default function App() {
                   <span>{CAFE_BRAND.instagramHandle}</span>
                   <ExternalLink className="h-3 w-3" />
                 </a>
-                <button
-                  type="button"
-                  onClick={() => navigate('/counter')}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-gold/35 bg-gold/10 px-4 py-2 font-medium text-gold-light transition hover:bg-gold/20"
-                >
-                  <span>Counter Portal</span>
-                </button>
               </div>
             </div>
           </footer>

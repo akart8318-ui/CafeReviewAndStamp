@@ -2,15 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Award,
-  Check,
   CheckCircle2,
   Clock,
   Coffee,
-  Copy,
   Gift,
   KeyRound,
   LogOut,
-  ShieldCheck,
   Sparkles,
   Stamp,
   Star,
@@ -44,7 +41,6 @@ interface StampPassportProps {
   onRedeemDailyCode: (code: string) => { ok: boolean; message: string };
   onClaimGoogleBonus: () => void;
   onClaimInstagramBonus: () => void;
-  onNavigateCounter: () => void;
 }
 
 const SOURCE_LABELS: Record<StampEntry['source'], string> = {
@@ -68,7 +64,6 @@ export function StampPassport({
   onRedeemDailyCode,
   onClaimGoogleBonus,
   onClaimInstagramBonus,
-  onNavigateCounter,
 }: StampPassportProps) {
   const [nameInput, setNameInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
@@ -86,7 +81,6 @@ export function StampPassport({
     ok: boolean;
     message: string;
   } | null>(null);
-  const [copiedQrLink, setCopiedQrLink] = useState(false);
 
   const handleJoin = (e: FormEvent) => {
     e.preventDefault();
@@ -142,17 +136,6 @@ export function StampPassport({
   const passVerifyUrl = activePass
     ? buildCounterVerifyUrl(activePass, pendingRequest, origin)
     : '';
-
-  const handleCopyVerifyLink = async () => {
-    if (!passVerifyUrl) return;
-    try {
-      await navigator.clipboard.writeText(passVerifyUrl);
-      setCopiedQrLink(true);
-      setTimeout(() => setCopiedQrLink(false), 2200);
-    } catch {
-      setCopiedQrLink(false);
-    }
-  };
 
   const primaryMilestone = STAMP_MILESTONES[0];
   const offerUnlocked = stampCount >= STAMP_CARD_SIZE || activeRewards.length > 0;
@@ -352,36 +335,17 @@ export function StampPassport({
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <div className="flex flex-col items-center gap-1">
-                          <div
-                            title="Scan at counter to open & verify customer data"
-                            className="rounded-xl border border-forest/15 bg-white p-2 shadow-sm"
-                          >
-                            <QRCodeSVG
-                              value={passVerifyUrl}
-                              size={70}
-                              bgColor="#FFFFFF"
-                              fgColor="#173329"
-                              level="M"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleCopyVerifyLink}
-                            className="inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-forest hover:underline"
-                          >
-                            {copiedQrLink ? (
-                              <>
-                                <Check className="h-2.5 w-2.5" />
-                                <span>Copied</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-2.5 w-2.5" />
-                                <span>Counter QR</span>
-                              </>
-                            )}
-                          </button>
+                        <div
+                          title="Show this QR at the counter for verification"
+                          className="rounded-xl border border-forest/15 bg-white p-2 shadow-sm"
+                        >
+                          <QRCodeSVG
+                            value={passVerifyUrl}
+                            size={70}
+                            bgColor="#FFFFFF"
+                            fgColor="#173329"
+                            level="M"
+                          />
                         </div>
                         <button
                           type="button"
@@ -511,13 +475,9 @@ export function StampPassport({
                                   Voucher: <strong>{rwd.code}</strong>
                                 </p>
                               </div>
-                              <button
-                                type="button"
-                                onClick={onNavigateCounter}
-                                className="rounded-full bg-forest px-3 py-1 text-[11px] font-medium text-cream hover:bg-forest-mid"
-                              >
-                                Counter Verify
-                              </button>
+                              <span className="rounded-full bg-forest px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-cream">
+                                Show at Counter
+                              </span>
                             </div>
                           ))}
                         </div>
@@ -647,21 +607,16 @@ export function StampPassport({
                         )}
                       </form>
 
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={onNavigateCounter}
-                          className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-gold/45 bg-gold/15 px-3 py-2 text-[11px] font-semibold text-gold-light transition hover:bg-gold/25"
-                        >
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          <span>Open Counter Page</span>
-                        </button>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-cream/65">
+                          Show QR or #{pendingRequest.requestCode} to staff
+                        </span>
                         <button
                           type="button"
                           onClick={onCancelStampRequest}
-                          className="rounded-full border border-cream/20 px-3 py-2 text-[11px] text-cream/70 transition hover:bg-cream/10 hover:text-cream"
+                          className="rounded-full border border-cream/20 px-3 py-1.5 text-[11px] text-cream/70 transition hover:bg-cream/10 hover:text-cream"
                         >
-                          Cancel
+                          Cancel Request
                         </button>
                       </div>
                     </div>

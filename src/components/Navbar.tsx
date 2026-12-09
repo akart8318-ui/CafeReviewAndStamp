@@ -1,17 +1,12 @@
-import { Coffee, QrCode, ShieldCheck, Star } from 'lucide-react';
+import { Coffee, Star } from 'lucide-react';
 import { CAFE_BRAND } from '../data/cafeData';
+import { InstagramIcon } from './InstagramIcon';
 
 interface NavbarProps {
   activeStamps: number;
-  pendingRequestsCount: number;
-  onNavigateCounter: () => void;
 }
 
-export function Navbar({
-  activeStamps,
-  pendingRequestsCount,
-  onNavigateCounter,
-}: NavbarProps) {
+export function Navbar({ activeStamps }: NavbarProps) {
   return (
     <header className="no-print sticky top-0 z-40 border-b border-cream/10 bg-forest-deep/85 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
@@ -67,28 +62,24 @@ export function Navbar({
 
         <div className="flex items-center gap-2">
           <a
+            href={CAFE_BRAND.instagramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Follow Globe Bakers & Café on Instagram"
+            className="hidden items-center gap-1.5 rounded-full border border-cream/20 bg-cream/5 px-3.5 py-2 text-xs font-medium text-cream/90 transition hover:border-gold/50 hover:text-gold-light sm:inline-flex"
+          >
+            <InstagramIcon className="h-3.5 w-3.5 text-gold-light" />
+            <span>Instagram</span>
+          </a>
+          <a
             href={CAFE_BRAND.googleReviewUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden items-center gap-1.5 rounded-full border border-gold/40 bg-gold/15 px-3.5 py-2 text-xs font-medium text-gold-light transition hover:bg-gold/25 sm:inline-flex"
+            className="inline-flex items-center gap-1.5 rounded-full bg-cream px-3.5 py-2 text-xs font-semibold text-ink shadow-sm transition hover:bg-gold-light active:scale-97"
           >
-            <Star className="h-3.5 w-3.5 fill-gold text-gold" />
+            <Star className="h-3.5 w-3.5 fill-forest text-forest" />
             <span>Google Review</span>
           </a>
-          <button
-            type="button"
-            onClick={onNavigateCounter}
-            className="inline-flex items-center gap-1.5 rounded-full bg-cream px-3.5 py-2 text-xs font-semibold text-ink shadow-sm transition hover:bg-cream-dark active:scale-97"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-forest" />
-            <span className="hidden sm:inline">Counter Page</span>
-            <span className="sm:hidden">Counter</span>
-            {pendingRequestsCount > 0 && (
-              <span className="rounded-full bg-gold px-1.5 py-0.5 font-mono text-[10px] font-bold text-ink">
-                {pendingRequestsCount}
-              </span>
-            )}
-          </button>
         </div>
       </div>
 
@@ -108,14 +99,13 @@ export function Navbar({
           <Coffee className="h-3.5 w-3.5 text-gold" />
           <span>Stamp Pass ({activeStamps}/5)</span>
         </a>
-        <button
-          type="button"
-          onClick={onNavigateCounter}
+        <a
+          href="#cafe-gallery"
           className="flex items-center gap-1.5 rounded-full px-3 py-1 text-cream/85 hover:text-gold-light"
         >
-          <QrCode className="h-3.5 w-3.5 text-gold" />
-          <span>Counter</span>
-        </button>
+          <InstagramIcon className="h-3.5 w-3.5 text-gold" />
+          <span>Our Café</span>
+        </a>
       </div>
     </header>
   );
