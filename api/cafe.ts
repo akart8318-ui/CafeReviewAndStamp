@@ -503,6 +503,57 @@ export default async function handler(
         }
         db.passes[phone] = result.pass;
         extra = { unlocked: result.unlocked ?? null };
+      } else if (action === 'scanGuestQr') {
+        const pin = String(body.pin || '').trim();
+        if (pin !== db.staffConfig.pin) {
+          return sendJson(res, 401, { ok: false, error: 'Unauthorized PIN.' });
+        }
+        const phone = normalizePhone(String(body.phone || ''));
+        const name = String(body.name || '').trim();
+        const reqCode = String(body.reqCode || '').trim() || undefined;
+        if (phone.length < 10) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: 'Invalid customer QR: missing mobile number.',
+          });
+        }
+        const pass: CustomerPass = db.passes[phone] ?? {
+          phone,
+          name: name || 'Globe Guest',
+          memberId: generateMemberId(phone),
+          cardNumber: 1,
+          stamps: [],
+          totalLifetimeStamps: 0,
+          lastStampedDate: null,
+          usedRequestCodes: [],
+          redemptions: [],
+          createdAt: now,
+          updatedAt: now,
+        };
+        const result = applyOneDailyStamp(
+          pass,
+          'owner-confirmed',
+          'Counter QR Scanned',
+          reqCode
+        );
+        if (result.error) {
+          // Ensure guest pass is still saved even if today's 1-stamp limit was reached
+          db.passes[phone] = pass;
+          await writeDb(db);
+          return sendJson(res, 409, {
+            ok: false,
+            error: result.error,
+            state: publicSnapshot(db),
+            pass,
+          });
+        }
+        db.passes[phone] = result.pass;
+        db.stampRequests = db.stampRequests.map((r) =>
+          r.phone === phone && r.status === 'pending'
+            ? { ...r, status: 'approved', resolvedAt: now }
+            : r
+        );
+        extra = { pass: result.pass, unlocked: result.unlocked ?? null };
       } else if (action === 'redeemReward') {
         const pin = String(body.pin || '').trim();
         if (pin !== db.staffConfig.pin) {

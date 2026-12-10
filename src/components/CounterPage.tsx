@@ -3,6 +3,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
   CalendarCheck,
+  Camera,
   Check,
   CheckCircle2,
   Coffee,
@@ -20,6 +21,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
+import { QrScannerPanel } from './QrScannerPanel';
 import { CAFE_BRAND, STAMP_CARD_SIZE } from '../data/cafeData';
 import type {
   CustomerPass,
@@ -46,6 +48,9 @@ interface CounterPageProps {
   onLockCounter: () => void;
   onNavigateHome: () => void;
   onImportGuestPayload: (payload: GuestTransferPayload) => Promise<void>;
+  onScanGuestQr: (
+    payload: GuestTransferPayload
+  ) => Promise<{ ok: boolean; message: string; phone?: string }>;
   onRotateDailyCode: () => Promise<void>;
   onResolveStampRequest: (
     requestId: string,
@@ -67,6 +72,7 @@ export function CounterPage({
   onLockCounter,
   onNavigateHome,
   onImportGuestPayload,
+  onScanGuestQr,
   onRotateDailyCode,
   onResolveStampRequest,
   onStaffStamp,
@@ -85,6 +91,7 @@ export function CounterPage({
   );
   const [verifyInput, setVerifyInput] = useState('');
   const [verifyFeedback, setVerifyFeedback] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [guestReqInput, setGuestReqInput] = useState('');
 
   const passList = useMemo(
@@ -220,6 +227,34 @@ export function CounterPage({
     setSearchQuery(raw);
     setTab('customers');
     setVerifyFeedback(`Filtered customer directory for "${raw}".`);
+  };
+
+  const handleCameraQrDecoded = async (decodedText: string) => {
+    setScannerOpen(false);
+    const trimmed = decodedText.trim();
+    const guestMatch = /[?&]guest=([^&]+)/.exec(trimmed);
+    const paramToken = guestMatch ? decodeURIComponent(guestMatch[1]) : trimmed;
+    const payload = decodeGuestTransferParam(paramToken);
+
+    if (payload) {
+      const res = await onScanGuestQr(payload);
+      setSearchQuery(payload.phone);
+      setTab('customers');
+      setVerifyFeedback(res.message);
+      return;
+    }
+
+    // Fallback: if QR contains raw phone number or member ID
+    const digits = trimmed.replace(/\D/g, '').slice(-10);
+    if (digits.length === 10 && allPasses[digits]) {
+      await onStaffStamp(digits, 'Counter QR Scanned');
+      setSearchQuery(digits);
+      setTab('customers');
+      setVerifyFeedback(`QR matched ${allPasses[digits].name} (+91 ${digits}).`);
+      return;
+    }
+
+    setVerifyFeedback('Scanned QR is not a valid Globe Counter Pass.');
   };
 
   return (
@@ -424,6 +459,37 @@ export function CounterPage({
                   {totalStampsIssued}
                 </p>
               </div>
+            </div>
+
+            <div className="no-print space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border-2 border-gold/45 bg-forest p-5">
+                <div>
+                  <h2 className="font-serif text-2xl text-cream">
+                    Scan Customer QR to Mark Stamp
+                  </h2>
+                  <p className="text-xs text-cream/75">
+                    Scan the QR code on the customer’s Stamp Pass to load their card and mark +1
+                    stamp (1 stamp/day limit).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen((v) => !v)}
+                  className="inline-flex items-center gap-2 rounded-full bg-gold px-5 py-3 text-xs font-semibold text-ink shadow-md transition hover:bg-gold-light active:scale-97"
+                >
+                  <Camera className="h-4 w-4" />
+                  <span>{scannerOpen ? 'Close Scanner' : 'Scan Customer QR'}</span>
+                </button>
+              </div>
+
+              {scannerOpen && (
+                <QrScannerPanel
+                  onDecodedText={(text) => {
+                    void handleCameraQrDecoded(text);
+                  }}
+                  onClose={() => setScannerOpen(false)}
+                />
+              )}
             </div>
 
             <form

@@ -1,7 +1,6 @@
-import { Coffee, Cookie, ExternalLink, MapPin, Sparkles } from 'lucide-react';
+import { Coffee, ExternalLink, MapPin, Sparkles } from 'lucide-react';
+import { CAFE_BRAND } from '../data/cafeData';
 import { InstagramIcon } from './InstagramIcon';
-import { CAFE_BRAND, CAFE_FAVORITES } from '../data/cafeData';
-import SpotlightCard from './reactbits/SpotlightCard/SpotlightCard';
 
 export function CafeShowcase() {
   return (
@@ -78,36 +77,6 @@ export function CafeShowcase() {
               </p>
             </div>
           </div>
-        </div>
-
-        {/* Real menu highlights */}
-        <div className="mt-8 grid gap-5 md:grid-cols-3">
-          {CAFE_FAVORITES.map((group) => (
-            <SpotlightCard
-              key={group.category}
-              theme="dark"
-              spotlightColor="rgba(201, 151, 62, 0.22)"
-              className="rounded-3xl border border-cream/12 bg-forest/80 p-6"
-            >
-              <div className="flex items-center gap-2.5 text-gold-light">
-                <Cookie className="h-4 w-4" />
-                <h3 className="font-mono text-xs uppercase tracking-[0.16em]">
-                  {group.category}
-                </h3>
-              </div>
-              <ul className="mt-4 space-y-2.5 text-sm text-cream/85">
-                {group.items.map((item) => (
-                  <li
-                    key={item}
-                    className="flex items-center justify-between border-b border-cream/8 pb-2 last:border-none last:pb-0"
-                  >
-                    <span>{item}</span>
-                    <span className="font-mono text-[10px] text-gold-light/80">BKT</span>
-                  </li>
-                ))}
-              </ul>
-            </SpotlightCard>
-          ))}
         </div>
       </div>
     </section>

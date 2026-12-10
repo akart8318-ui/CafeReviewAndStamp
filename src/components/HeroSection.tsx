@@ -90,21 +90,13 @@ export function HeroSection({ customerStamps, memberName }: HeroSectionProps) {
           </div>
 
           {/* Heritage metrics */}
-          <dl className="mt-10 grid max-w-lg grid-cols-3 gap-4 border-t border-cream/12 pt-6">
+          <dl className="mt-10 grid max-w-md grid-cols-2 gap-6 border-t border-cream/12 pt-6">
             <div>
               <dt className="font-mono text-[11px] uppercase tracking-[0.16em] text-cream/55">
-                Established
+                Since
               </dt>
               <dd className="mt-1 font-serif text-3xl text-cream sm:text-4xl">
                 <CountUp to={1969} from={1920} duration={1.4} separator="" trigger="load" />
-              </dd>
-            </div>
-            <div>
-              <dt className="font-mono text-[11px] uppercase tracking-[0.16em] text-cream/55">
-                Years in BKT
-              </dt>
-              <dd className="mt-1 font-serif text-3xl text-gold-light sm:text-4xl">
-                <CountUp to={57} from={1} duration={1.4} suffix="+" trigger="load" />
               </dd>
             </div>
             <div>

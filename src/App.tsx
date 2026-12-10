@@ -33,7 +33,6 @@ import {
   markRewardRedeemed,
   postRemoteCafeAction,
   resolveStampRequest,
-  saveReview,
   saveStaffConfig,
   setActivePhone,
   SYNC_CHANNEL_NAME,
@@ -540,21 +539,6 @@ export default function App() {
     };
   };
 
-  const handleSubmitReview = async (
-    review: Omit<GuestReview, 'id' | 'createdAt'>
-  ) => {
-    const remote = await postRemoteCafeAction({
-      action: 'submitReview',
-      ...review,
-    });
-    if (!remote.networkUnavailable && remote.ok) {
-      applyServerState(remote);
-      return;
-    }
-    const updated = saveReview(review);
-    setReviews(updated);
-  };
-
   const handleRotateDailyCode = async () => {
     const remote = await postRemoteCafeAction({
       action: 'rotateDailyCode',
@@ -646,6 +630,65 @@ export default function App() {
     syncAllFromLocal();
   };
 
+  const handleScanGuestQr = async (
+    payload: GuestTransferPayload
+  ): Promise<{ ok: boolean; message: string; phone?: string }> => {
+    const remote = await postRemoteCafeAction({
+      action: 'scanGuestQr',
+      pin: counterPin || staffConfig.pin,
+      name: payload.name,
+      phone: payload.phone,
+      reqCode: payload.reqCode,
+    });
+    if (!remote.networkUnavailable) {
+      applyServerState(remote);
+      const syncedPhone = remote.pass?.phone || payload.phone;
+      setImportedGuestPhone(syncedPhone);
+      if (!remote.ok) {
+        const msg = remote.error || 'Only 1 stamp is allowed per day.';
+        setToast(msg);
+        return { ok: false, message: msg, phone: syncedPhone };
+      }
+      if (remote.pass) {
+        celebrateStamp(
+          remote.pass,
+          remote.unlocked ? `Free Tea / Offer unlocked (${remote.unlocked.code})` : null
+        );
+      }
+      return {
+        ok: true,
+        message: `Scanned & stamped ${payload.name} (+91 ${syncedPhone})!`,
+        phone: syncedPhone,
+      };
+    }
+
+    const imported = importGuestToCounter(payload);
+    setImportedGuestPhone(imported.phone);
+    const res = addStampToPass(
+      imported.phone,
+      'owner-confirmed',
+      'Counter QR Scanned',
+      payload.reqCode
+    );
+    syncAllFromLocal();
+    if (res.error || !res.pass) {
+      const msg = res.error || 'Only 1 stamp is allowed per day.';
+      setToast(msg);
+      return { ok: false, message: msg, phone: imported.phone };
+    }
+    celebrateStamp(
+      res.pass,
+      res.newlyUnlocked[0]
+        ? `Free Tea / Offer unlocked (${res.newlyUnlocked[0].code})`
+        : null
+    );
+    return {
+      ok: true,
+      message: `Scanned & stamped ${res.pass.name} (+91 ${res.pass.phone})!`,
+      phone: res.pass.phone,
+    };
+  };
+
   return (
     <div className="relative min-h-screen bg-forest-deep text-cream">
       <Noise opacity={0.035} blendMode="overlay" fixed={true} zIndex={30} />
@@ -663,6 +706,7 @@ export default function App() {
           onLockCounter={handleLockCounter}
           onNavigateHome={() => navigate('/')}
           onImportGuestPayload={handleImportGuestPayload}
+          onScanGuestQr={handleScanGuestQr}
           onRotateDailyCode={handleRotateDailyCode}
           onResolveStampRequest={handleResolveStampRequest}
           onStaffStamp={handleStaffStamp}
@@ -678,12 +722,6 @@ export default function App() {
               memberName={activePass?.name ?? null}
             />
 
-            <ReviewHub
-              reviews={reviews}
-              activePass={activePass}
-              onSubmitReview={handleSubmitReview}
-            />
-
             <StampPassport
               activePass={activePass}
               pendingRequest={activePendingRequest}
@@ -696,6 +734,8 @@ export default function App() {
               onConfirmWithOwnerCode={handleConfirmWithOwnerCode}
               onRedeemDailyCode={handleRedeemDailyCode}
             />
+
+            <ReviewHub />
 
             <CafeShowcase />
           </main>
